@@ -2,11 +2,18 @@ class_name ParallaxBackdrop
 extends Node2D
 ## Level arka planı: oyun alanının arkasında, kameradan farklı hızda kayan katmanlı manzara (paralaks).
 ## Uzak katmanlar yavaş, yakın olanlar hızlı kayar: derinlik hissi verir, oynanışı etkilemez.
-## Level sahnesinde kök düğümün `backdrop` özelliğinden seçilir (forest / mountain / clouds); şekiller koddan, tohumdan çizilir.
+## Level sahnesinde kök düğümün `backdrop` özelliğinden seçilir (forest / mountain / clouds).
+## forest ve mountain: hazır piksel sanat katmanları (assets/backgrounds, CREDITS.md), 2x büyütülüp döşenir;
+## clouds: şekiller koddan, tohumdan çizilir.
 ##
 ## Düzen: her katman Node2D; yerel (0,0) = oyun başındaki kamera merkezi. Katman konumu her karede
 ##   ref + (kamera - ref) * (1 - kaydırma)
 ## kaydırma 1 = dünyaya sabit (zemin gibi), 0 = ekrana sabit. Yatay (sx) ve dikey (sy) ayrı verilir.
+
+const ART_SCALE := 2.0     ## 576x324 resimler 2x: tam ekran (görüntü alanı 1152x648)
+const FOREST := "res://assets/backgrounds/forest/"
+const MOUNTAIN := "res://assets/backgrounds/mountain/"
+const FADE_SHADER := preload("res://assets/shaders/art_fade_top.gdshader")
 
 var camera: Camera2D
 var biome := "forest"
@@ -43,7 +50,10 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	for l: Dictionary in _layers:
 		var n: Node2D = l["node"]
-		n.position = _ref + Vector2((c.x - _ref.x) * (1.0 - l["sx"]) + _t * l["drift"], (c.y - _ref.y) * (1.0 - l["sy"]))
+		var drift: float = _t * l["drift"]
+		if l.has("period"):
+			drift = fposmod(drift, l["period"])  # döşeli katmanda kayma bir kare genişliğinde sarılır: hiç bitmez
+		n.position = _ref + Vector2((c.x - _ref.x) * (1.0 - l["sx"]) + drift, (c.y - _ref.y) * (1.0 - l["sy"]))
 
 
 # =====================================================================
@@ -57,6 +67,53 @@ func _layer(sx: float, sy: float, z: int, drawer: Callable, drift := 0.0) -> Nod
 	add_child(n)
 	n.queue_redraw()
 	_layers.append({"node": n, "sx": sx, "sy": sy, "drift": drift})
+	return n
+
+
+## Resim katmanı: resmi ART_SCALE ile büyütür, yatayda döşer (0. kare oyun başındaki kamera merkezine ortalı). top: resmin üst kenarının yerel y'si.
+## mirror: dikişsiz olmayan resimlerde tek sayılı kareler aynalanır. fade_top: üst kenarın saydamlaşacağı oran. Kayma (drift) bir kare genişliğinde sarılır.
+func _art(path: String, sx: float, sy: float, z: int, top: float, drift := 0.0, mirror := false, fade_top := 0.0) -> Node2D:
+	var tex: Texture2D = load(path)
+	var w := tex.get_width() * ART_SCALE
+	var h := tex.get_height() * ART_SCALE
+	var span := _span(sx)
+	var first := floori((span.x + w / 2.0) / w)
+	var last := ceili((span.y + w / 2.0) / w)
+	var n := _layer(sx, sy, z, func(c: Node2D) -> void:
+		for i in range(first, last + 1):
+			var x := i * w - w / 2.0   # 0. kare kamera merkezine ortalı: oyun başında resmin tamamı görünür
+			if mirror and posmod(i, 2) == 1:
+				c.draw_texture_rect(tex, Rect2(x + w, top, -w, h), false)
+			else:
+				c.draw_texture_rect(tex, Rect2(x, top, w, h), false), drift)
+	n.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_layers[_layers.size() - 1]["period"] = w * (2.0 if mirror else 1.0)
+	if fade_top > 0.0:  # üst kenar yumuşakça sönsün (düz kesik görünmesin)
+		var m := ShaderMaterial.new()
+		m.shader = FADE_SHADER
+		m.set_shader_parameter("fade_height", fade_top)
+		n.material = m
+	return n
+
+
+## Ekrana sabit gökyüzü resmi (kamera nereye giderse gitsin ekranı kaplar).
+## band_rows > 0: yalnızca üstteki bu kadar satır resimden, altı son bandın düz rengiyle dolar.
+func _sky_art(path: String, z: int, band_rows := 0) -> Node2D:
+	var tex: Texture2D = load(path)
+	var w := tex.get_width() * ART_SCALE
+	var h := tex.get_height() * ART_SCALE
+	var fill := Color.BLACK
+	if band_rows > 0:
+		fill = tex.get_image().get_pixel(8, band_rows - 1)
+	var n := _layer(0.0, 0.0, z, func(c: Node2D) -> void:
+		var r := Rect2(-w / 2.0 - 4.0, -h / 2.0 - 4.0, w + 8.0, h + 8.0)
+		if band_rows <= 0:
+			c.draw_texture_rect(tex, r, false)
+		else:
+			var bh := band_rows * ART_SCALE
+			c.draw_texture_rect_region(tex, Rect2(r.position, Vector2(r.size.x, bh)), Rect2(0, 0, tex.get_width(), band_rows))
+			c.draw_rect(Rect2(r.position.x, r.position.y + bh, r.size.x, r.size.y - bh), fill))
+	n.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	return n
 
 
@@ -80,19 +137,18 @@ func _build() -> void:
 
 func _build_forest() -> void:
 	var gy := horizon_y - _ref.y   # zemin çizgisi, yerel y
-	_layer(0.06, 0.9, -5, func(n: Node2D) -> void: _puffs(n, _span(0.06), -250.0, 90.0, Color(1, 1, 1, 0.26), 1, 3), 4.0)
-	_layer(0.14, 1.0, -4, func(n: Node2D) -> void: _ridge(n, _span(0.14), gy + 30.0, 210.0, Color("a3c6b8"), 11, 0.0035))
-	_layer(0.28, 1.0, -3, func(n: Node2D) -> void: _ridge(n, _span(0.28), gy + 30.0, 150.0, Color("86b4a2"), 12, 0.006))
-	_layer(0.42, 1.0, -2, func(n: Node2D) -> void: _pines(n, _span(0.42), gy + 30.0, Color("679c88"), 13, 110.0, 220.0, 120.0, 260.0))
-	_layer(0.7, 1.0, -1, func(n: Node2D) -> void: _round_trees(n, _span(0.7), gy + 40.0, Color("4f8374", 0.5), Color("5a5048", 0.3), 14, 210.0, 330.0, 520.0, 900.0))
+	_sky_art(FOREST + "sky.png", -6)
+	_art(FOREST + "clouds.png", 0.05, 0.0, -5, -324.0, 5.0)
+	_art(FOREST + "mountains.png", 0.1, 0.6, -4, -300.0)
+	_art(FOREST + "hills.png", 0.3, 1.0, -3, gy - 480.0)
 
 
 func _build_mountain() -> void:
-	# Tırmanırken dağlar yavaşça aşağı kayar (üstlerine çıkılıyor)
-	_layer(0.1, 0.12, -5, func(n: Node2D) -> void: _peaks(n, _span(0.1), 380.0, 520.0, 860.0, Color("a9b7d6"), 21, true), 0.0)
-	_layer(0.22, 0.22, -4, func(n: Node2D) -> void: _peaks(n, _span(0.22), 470.0, 360.0, 620.0, Color("8c9cc4"), 22, true), 0.0)
-	_layer(0.4, 0.4, -3, func(n: Node2D) -> void: _peaks(n, _span(0.4), 560.0, 260.0, 440.0, Color("7385b2"), 23, false), 0.0)
-	_layer(0.12, 0.3, -2, func(n: Node2D) -> void: _puffs(n, _span(0.12), 60.0, 260.0, Color(1, 1, 1, 0.14), 24, 3), 7.0)
+	# Tırmanırken dağlar yavaşça aşağı kayar (üstlerine çıkılıyor); en tepede gökyüzü açılır
+	_sky_art(MOUNTAIN + "sky.png", -7, 156)
+	_art(MOUNTAIN + "clouds.png", 0.04, 0.05, -6, -324.0, 8.0)
+	_art(MOUNTAIN + "peak.png", 0.08, 0.1, -5, -324.0, 0.0, true, 0.4)
+	_art(MOUNTAIN + "slope.png", 0.22, 0.28, -4, -324.0, 0.0, true)
 
 
 func _build_clouds() -> void:
@@ -112,72 +168,6 @@ func _rng(seed_val: int) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
 	r.seed = seed_val
 	return r
-
-
-## Tepe silueti: üstü dalgalı, altı base_y + 900'e kadar dolu
-func _ridge(n: Node2D, span: Vector2, base_y: float, amp: float, col: Color, seed_val: int, freq: float) -> void:
-	var r := _rng(seed_val)
-	var ph1 := r.randf() * TAU
-	var ph2 := r.randf() * TAU
-	var pts := PackedVector2Array()
-	var x := span.x
-	while x <= span.y:
-		var h := amp * (0.55 + 0.3 * sin(x * freq + ph1) + 0.15 * sin(x * freq * 2.7 + ph2))
-		pts.append(Vector2(x, base_y - h))
-		x += 28.0
-	pts.append(Vector2(span.y, base_y + 900.0))
-	pts.append(Vector2(span.x, base_y + 900.0))
-	n.draw_colored_polygon(pts, col)
-
-
-func _pines(n: Node2D, span: Vector2, base_y: float, col: Color, seed_val: int, h_min: float, h_max: float, gap_min: float, gap_max: float) -> void:
-	var r := _rng(seed_val)
-	var x := span.x
-	n.draw_rect(Rect2(span.x, base_y - 4.0, span.y - span.x, 900.0), col)
-	while x < span.y:
-		var h := r.randf_range(h_min, h_max)
-		var w := h * 0.36
-		var tiers := 4
-		for i in tiers:
-			var ty := base_y - h * 0.75 * (float(i) / tiers)
-			var tw := w * (1.0 - 0.18 * i)
-			n.draw_colored_polygon(PackedVector2Array([Vector2(x - tw, ty), Vector2(x + tw, ty), Vector2(x, ty - h * 0.42)]), col)
-		x += r.randf_range(gap_min, gap_max)
-
-
-func _round_trees(n: Node2D, span: Vector2, base_y: float, leaf: Color, trunk: Color, seed_val: int, h_min: float, h_max: float, gap_min: float, gap_max: float) -> void:
-	var r := _rng(seed_val)
-	var x := span.x
-	n.draw_rect(Rect2(span.x, base_y - 4.0, span.y - span.x, 900.0), leaf)
-	while x < span.y:
-		var h := r.randf_range(h_min, h_max)
-		var tw := h * 0.07
-		n.draw_rect(Rect2(x - tw / 2.0, base_y - h, tw, h), trunk)
-		var cr := h * r.randf_range(0.2, 0.3)
-		var top := Vector2(x, base_y - h)
-		for k in 4:
-			var o := Vector2(r.randf_range(-cr * 0.9, cr * 0.9), r.randf_range(-cr * 0.5, cr * 0.7))
-			n.draw_colored_polygon(_circle(top + o, cr * r.randf_range(0.75, 1.05), 20), leaf)
-		x += r.randf_range(gap_min, gap_max)
-
-
-## Karlı dağ zirveleri
-func _peaks(n: Node2D, span: Vector2, base_y: float, h_min: float, h_max: float, col: Color, seed_val: int, snow: bool) -> void:
-	var r := _rng(seed_val)
-	var x := span.x
-	n.draw_rect(Rect2(span.x, base_y, span.y - span.x, 1600.0), col)
-	while x < span.y:
-		var h := r.randf_range(h_min, h_max)
-		var w := h * r.randf_range(0.7, 1.0)
-		var tip := Vector2(x + w, base_y - h)
-		n.draw_colored_polygon(PackedVector2Array([Vector2(x, base_y), tip, Vector2(x + w * 2.0, base_y)]), col)
-		if snow:
-			var sh := h * 0.28
-			var sw := w * 0.28
-			n.draw_colored_polygon(PackedVector2Array([tip, Vector2(tip.x - sw, tip.y + sh), Vector2(tip.x - sw * 0.35, tip.y + sh * 0.78),
-					Vector2(tip.x + sw * 0.1, tip.y + sh * 1.05), Vector2(tip.x + sw * 0.5, tip.y + sh * 0.8), Vector2(tip.x + sw, tip.y + sh)]),
-					Color(0.96, 0.97, 1.0, 0.95))
-		x += w * r.randf_range(1.0, 1.5)
 
 
 ## Bulut kümeleri: üst üste binen daireler
