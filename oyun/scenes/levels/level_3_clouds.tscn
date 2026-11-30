@@ -345,7 +345,6 @@ strength = 1150.0
 position = Vector2(10608, 960)
 script = ExtResource("11_rbhw0")
 size = Vector2(240, 288)
-label_text = "The Gate of Heaven"
 
 [node name="FeatherUpdraft" type="Area2D" parent="Entities" unique_id=1871792239]
 position = Vector2(600, 1211)

@@ -26,7 +26,8 @@ var _door_l: Node2D
 var _door_r: Node2D
 var _glow: Polygon2D
 var _floor: Array[Node2D] = []
-var _sky_grad: Gradient
+var _sky_art: Sprite2D
+var _sky_veil: ColorRect   ## düşerken gökyüzünü kızıla, sonra siyaha boyayan örtü
 var _void: ColorRect
 var _hp_pips: Array[Sprite2D] = []
 var _qte_node: QTE
@@ -119,15 +120,7 @@ func _ending_wings() -> void:
 func _night_village() -> void:
 	_clear_stage()
 	Sfx.music(Sfx.MUSIC_MENU)   # sakin kapanış müziği
-	_gsky(Color(0.03, 0.04, 0.14), Color(0.17, 0.2, 0.4))
-	_stars(110)
-	var moon := _halo(Vector2(210, 120), Vector2(2.6, 2.6))
-	moon.modulate = Color(0.8, 0.9, 1.0, 0.9)
-	_hills(Color(0.05, 0.07, 0.17), 470.0, 40.0, 3)
-	_hills(Color(0.03, 0.05, 0.12), 520.0, 30.0, 8)
-	for hx in [90, 230, 380, 560, 700, 880, 1020]:
-		_house(float(hx) + randf_range(-10.0, 10.0), 532.0, randf_range(60.0, 90.0), randf_range(40.0, 60.0))
-	_ground(Color(0.03, 0.04, 0.1))
+	_art("night_village.png")   # dolunay, yıldızlar, tepeler, ışıklı evler ve çan kulesi
 	await _reveal(1.4)
 	if _done:
 		return
@@ -480,10 +473,9 @@ func _ending_fall() -> void:
 	# Bulutlar ortadan açılır; ikisi aşağı düşer
 	_stop_bob(pl)
 	_stop_bob(an)
-	var g := _sky_grad
 	var split := create_tween().set_parallel()
 	split.tween_property(_floor[0], "position:x", -W / 2.0 - 80.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	split.tween_property(_floor[1], "position:x", W / 2.0 + 80.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	split.tween_property(_floor[1], "position:x", W + 80.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_shake(6.0, 0.8)
 	Sfx.play("pound")
 	await _wait(0.6)
@@ -493,11 +485,11 @@ func _ending_fall() -> void:
 	fall.tween_property(pl, "rotation", 2.4, 1.7)
 	fall.tween_property(an, "rotation", -2.9, 1.8)
 	var streaks := _fall_streaks()
-	_tint_sky(g, Color(0.45, 0.08, 0.06), Color(0.95, 0.32, 0.1), 1.2)
+	_tint_sky(Color(0.55, 0.08, 0.04), 0.8, 1.2)
 	await _wait_tween(fall)
 	if _done:
 		return
-	_tint_sky(g, Color(0.02, 0.0, 0.0), Color(0.12, 0.02, 0.02), 0.9)
+	_tint_sky(Color(0.02, 0.0, 0.0), 1.0, 0.9)
 	await _wait(0.8)
 	streaks.emitting = false
 	await _hell()
@@ -507,19 +499,9 @@ func _ending_fall() -> void:
 func _hell() -> void:
 	Sfx.stop_music()   # cehennemde müzik yok: sadece sessizlik
 	_clear_stage()
-	_gsky(Color(0.04, 0.0, 0.02), Color(0.42, 0.07, 0.04))
-	var lava := _halo(Vector2(W / 2.0, H + 40.0), Vector2(16.0, 3.6))
-	lava.modulate = Color(1.0, 0.45, 0.2, 0.55)
-	_crags(Color(0.07, 0.02, 0.03), 430.0, 90.0, 5, -4)
-	_crags(Color(0.11, 0.04, 0.04), 500.0, 70.0, 9, -3)
+	_art("hell.png")   # kor gökyüzü, lav gölü, kayalıklar, sarkan sivri kayalar, çatlaklarda lav
 	for cx in [150.0, 520.0, 930.0]:
 		_chain(cx)
-	var ground := ColorRect.new()
-	ground.position = Vector2(0, GROUND_Y + 40.0)
-	ground.size = Vector2(W, H - GROUND_Y)
-	ground.color = Color(0.09, 0.03, 0.04)
-	ground.z_index = 1
-	add_child(ground)
 	_embers()
 	_fade.modulate.a = 1.0
 	var fin := create_tween()
@@ -558,13 +540,14 @@ func _hell() -> void:
 ## Kapı önü: gökyüzü, bulut zemini, kapı, bekçi; oyuncu ile melek gelir; Kapı Bekçisi konuşur
 ## dim: kötü son (kasvetli renkler, kapı ışıksız). Döner: [oyuncu, melek, bekçi]
 func _gate_arrival(dim: bool) -> Array:
-	if dim:
-		_sky_grad = _gsky(Color(0.2, 0.2, 0.32), Color(0.5, 0.45, 0.55))
-		_cloud_floor(Color(0.72, 0.68, 0.76))
+	_sky_art = _art("heaven_sky.png")   # pastel gökyüzü, uzak bulutlar, yüzen adalar
+	_cloud_floor()
+	if dim:   # kötü son: kasvetli, kapı ışıksız
+		_sky_art.modulate = Color(0.52, 0.5, 0.64)
+		for n: Node2D in _floor:
+			n.modulate = Color(0.74, 0.7, 0.82)
 	else:
-		_sky_grad = _gsky(Color(0.55, 0.64, 0.92), Color(1.0, 0.9, 0.72))
 		_rays()
-		_cloud_floor(Color(1.0, 0.97, 0.94))
 	_build_gate(0.0, 0.0 if dim else 0.3)
 	if dim:
 		_gate.modulate = Color(0.7, 0.68, 0.8)   # kapı hiç parlamaz
@@ -588,31 +571,17 @@ func _gate_arrival(dim: bool) -> Array:
 	return [pl, an, gk]
 
 
-## Gökyüzü gradyanı; renkleri sonradan değiştirilebilsin diye Gradient döner
-func _gsky(top: Color, bottom: Color) -> Gradient:
-	var g := Gradient.new()
-	g.colors = PackedColorArray([top, bottom])
-	var tex := GradientTexture2D.new()
-	tex.gradient = g
-	tex.fill_to = Vector2(0, 1)
-	tex.width = 4
-	tex.height = 128
-	var bg := TextureRect.new()
-	bg.texture = tex
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.size = Vector2(W, H)
-	bg.z_index = -10
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-	return g
-
-
-func _tint_sky(g: Gradient, top: Color, bottom: Color, dur: float) -> void:
-	var t0 := g.colors[0]
-	var b0 := g.colors[1]
+## Gökyüzünü bir renge boyar (alpha 1 = tam kaplar); düşüşte kızıla sonra siyaha
+func _tint_sky(col: Color, alpha: float, dur: float) -> void:
+	if _sky_veil == null or not is_instance_valid(_sky_veil):
+		_sky_veil = ColorRect.new()
+		_sky_veil.size = Vector2(W, H)
+		_sky_veil.color = Color(col, 0.0)
+		_sky_veil.z_index = -9
+		_sky_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_sky_veil)
 	var tw := create_tween()
-	tw.tween_method(func(k: float) -> void:
-		g.colors = PackedColorArray([t0.lerp(top, k), b0.lerp(bottom, k)]), 0.0, 1.0, dur)
+	tw.tween_property(_sky_veil, "color", Color(col, alpha), dur)
 
 
 ## Kapıdan yayılan yumuşak ışık huzmeleri (yavaş döner)
@@ -635,7 +604,7 @@ func _rays() -> void:
 	tw.tween_callback(func() -> void: holder.rotation = 0.0)
 
 
-func _cloud_floor(col: Color) -> void:
+func _cloud_floor() -> void:
 	_floor.clear()
 	_void = ColorRect.new()
 	_void.position = Vector2(0, GROUND_Y)
@@ -643,94 +612,53 @@ func _cloud_floor(col: Color) -> void:
 	_void.color = Color(0.28, 0.05, 0.08)
 	_void.z_index = 0
 	add_child(_void)
+	# İki yarım (192x48 px, 3x): kötü sonda ortadan ayrılabilsin diye
 	for half in 2:
-		var n := Node2D.new()
-		n.z_index = 1
-		var x0 := 0.0 if half == 0 else W / 2.0
-		var body := ColorRect.new()
-		body.position = Vector2(x0, GROUND_Y)
-		body.size = Vector2(W / 2.0, H - GROUND_Y)
-		body.color = col
-		n.add_child(body)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 11 + half
-		for i in 9:
-			var puff := Polygon2D.new()
-			puff.polygon = _circle(Vector2(x0 + (i + 0.5) * (W / 2.0 / 9.0), GROUND_Y + 4.0), rng.randf_range(24.0, 46.0))
-			puff.color = col
-			n.add_child(puff)
-		add_child(n)
-		_floor.append(n)
+		_floor.append(_art("cloud_floor_%s.png" % ("l" if half == 0 else "r"), Vector2(half * W / 2.0, 507.0), 1))
 
 
-## Cennetin Kapısı: iki sütun, kemer ve iki kanatlı kapı (kanatlar dış kenardan menteşeli, açılınca daralır)
+## Cennetin Kapısı: piksel-art çerçeve (sütunlar, kemer, güneş) ve iki kanat. Kanatlar dış kenardan
+## menteşeli: ölçekleri daralınca kapı açılır. _gate'in orijini: çerçevenin üst orta noktası
 func _build_gate(open_frac: float, glow_alpha: float) -> void:
+	var top := GROUND_Y + 8.0 - 148.0 * 3.0
 	_gate = Node2D.new()
-	_gate.position = Vector2(GATE_X, GROUND_Y)
+	_gate.position = Vector2(GATE_X, top)
 	add_child(_gate)
 	_glow = Polygon2D.new()
-	_glow.polygon = _rect(-146.0, -412.0, 292.0, 412.0)
+	_glow.polygon = _rect(-92.0, 60.0, 184.0, 351.0)
 	_glow.color = Color(1.0, 0.96, 0.8)
-	_glow.z_index = -1
+	_glow.z_index = -2
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
 	_glow.modulate.a = glow_alpha
 	_gate.add_child(_glow)
-	_door_l = _make_door(-146.0, 1.0)
-	_door_r = _make_door(146.0, -1.0)
+	_door_l = _make_door(-90.0, false)
+	_door_r = _make_door(90.0, true)
 	_set_doors(open_frac)
-	for sx in [-1.0, 1.0]:
-		var pillar := Polygon2D.new()
-		pillar.polygon = _rect(sx * 168.0 - 24.0, -440.0, 48.0, 440.0)
-		pillar.color = GOLD
-		_gate.add_child(pillar)
-		var stripe := Polygon2D.new()
-		stripe.polygon = _rect(sx * 168.0 - 6.0, -430.0, 12.0, 420.0)
-		stripe.color = Color(1.0, 0.92, 0.62)
-		_gate.add_child(stripe)
-		var cap := Polygon2D.new()
-		cap.polygon = _rect(sx * 168.0 - 32.0, -454.0, 64.0, 18.0)
-		cap.color = GOLD_DARK
-		_gate.add_child(cap)
-	var arch := PackedVector2Array()
-	for i in 21:
-		var a := PI - PI * i / 20.0
-		arch.append(Vector2(cos(a) * 196.0, -440.0 - sin(a) * 118.0))
-	for i in 21:
-		var a2 := PI * i / 20.0
-		arch.append(Vector2(cos(a2) * 150.0, -440.0 - sin(a2) * 84.0))
-	var arch_poly := Polygon2D.new()
-	arch_poly.polygon = arch
-	arch_poly.color = GOLD
-	_gate.add_child(arch_poly)
-	var crown := Polygon2D.new()
-	crown.polygon = Doodle.star_points(Vector2(0, -574.0), 20.0, 8.0, 5, -PI / 2.0)
-	crown.color = Color(1.0, 0.95, 0.6)
-	_gate.add_child(crown)
+	var frame := Sprite2D.new()
+	frame.texture = load(ART + "gate_frame.png")
+	frame.centered = false
+	frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	frame.scale = Vector2.ONE * 3.0
+	frame.position = Vector2(-192.0, 0.0)
+	_gate.add_child(frame)
 
 
-func _make_door(edge_x: float, dir: float) -> Node2D:
+## Bir kapı kanadı: menteşe noktası düğümün orijini; sağdaki kanat aynalanır ve sola doğru uzanır
+func _make_door(hinge_x: float, mirrored: bool) -> Node2D:
 	var d := Node2D.new()
-	d.position = Vector2(edge_x, 0)
+	d.position = Vector2(hinge_x, 171.0)
+	d.z_index = -1
 	_gate.add_child(d)
-	var panel := Polygon2D.new()
-	panel.polygon = _rect(0.0, -412.0, dir * 146.0, 412.0)
-	panel.color = CREAM
-	d.add_child(panel)
-	for k in 2:   # kabartma bölmeler
-		var inset := Polygon2D.new()
-		inset.polygon = _rect(dir * 16.0, -396.0 + k * 200.0, dir * 114.0, 176.0)
-		inset.color = Color(0.93, 0.86, 0.68)
-		d.add_child(inset)
-		var rim := Polygon2D.new()
-		rim.polygon = _rect(dir * 22.0, -390.0 + k * 200.0, dir * 102.0, 164.0)
-		rim.color = Color(0.98, 0.93, 0.8)
-		d.add_child(rim)
-	var knob := Polygon2D.new()
-	knob.polygon = _circle(Vector2(dir * 132.0, -200.0), 7.0)
-	knob.color = GOLD_DARK
-	d.add_child(knob)
+	var sp := Sprite2D.new()
+	sp.texture = load(ART + "gate_door.png")
+	sp.centered = false
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.scale = Vector2.ONE * 3.0
+	sp.flip_h = mirrored
+	sp.position = Vector2(-90.0 if mirrored else 0.0, 0.0)
+	d.add_child(sp)
 	return d
 
 
@@ -896,18 +824,11 @@ func _angel_falls(an: Node2D) -> void:
 ## Sabahın köyü: yerde tek bir tüy
 func _dawn_feather() -> void:
 	_clear_stage()
-	_gsky(Color(0.42, 0.52, 0.78), Color(1.0, 0.86, 0.72))
-	var sun := _halo(Vector2(W * 0.78, 400.0), Vector2(4.0, 4.0))
-	sun.modulate = Color(1.0, 0.85, 0.55, 0.8)
-	_hills(Color(0.55, 0.6, 0.75), 450.0, 36.0, 2)
-	_hills(Color(0.4, 0.5, 0.55), 495.0, 26.0, 6)
-	for hx in [120, 300, 470, 780, 950]:
-		_house(float(hx), 520.0, randf_range(64.0, 92.0), randf_range(44.0, 62.0), true)
-	_ground(Color(0.45, 0.58, 0.4))
+	_art("dawn_village.png")   # pembe şafak, ufukta güneş, çan kulesi ve evler, çiçekli çayır
 	var f := Sprite2D.new()
-	f.texture = Fx.feather()
+	f.texture = load(ART + "feather_big.png")
 	f.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	f.scale = Vector2.ONE * 10.0
+	f.scale = Vector2.ONE * 3.0
 	f.position = Vector2(W * 0.45, GROUND_Y + 80.0)
 	f.rotation = 1.25
 	f.z_index = 4
@@ -1058,68 +979,18 @@ func _clear_stage() -> void:
 	_floor.clear()
 
 
-func _hills(col: Color, base_y: float, amp: float, seed_val: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-	var ph := rng.randf() * TAU
-	var pts := PackedVector2Array()
-	var x := -20.0
-	while x <= W + 20.0:
-		pts.append(Vector2(x, base_y - amp * (0.55 + 0.45 * sin(x * 0.006 + ph))))
-		x += 24.0
-	pts.append(Vector2(W + 20.0, H))
-	pts.append(Vector2(-20.0, H))
-	var poly := Polygon2D.new()
-	poly.polygon = pts
-	poly.color = col
-	poly.z_index = -4
-	add_child(poly)
-
-
-func _house(x: float, base_y: float, w: float, h: float, day := false) -> void:
-	var wall := Polygon2D.new()
-	wall.polygon = _rect(x - w / 2.0, base_y - h, w, h)
-	wall.color = Color(0.12, 0.13, 0.26) if not day else Color(0.55, 0.45, 0.42)
-	wall.z_index = -2
-	add_child(wall)
-	var roof := Polygon2D.new()
-	roof.polygon = PackedVector2Array([Vector2(x - w / 2.0 - 8.0, base_y - h), Vector2(x, base_y - h - h * 0.6), Vector2(x + w / 2.0 + 8.0, base_y - h)])
-	roof.color = Color(0.08, 0.08, 0.18) if not day else Color(0.5, 0.28, 0.25)
-	roof.z_index = -2
-	add_child(roof)
-	var win := Polygon2D.new()
-	win.polygon = _rect(x - 7.0, base_y - h * 0.62, 14.0, 14.0)
-	win.color = Color(1.0, 0.85, 0.45) if not day else Color(0.9, 0.9, 0.8)
-	win.z_index = -1
-	add_child(win)
-
-
-## Cehennem kayalıkları (sivri, tohumdan)
-func _crags(col: Color, base_y: float, amp: float, seed_val: int, z: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-	var pts := PackedVector2Array([Vector2(-20.0, H)])
-	var x := -20.0
-	while x <= W + 20.0:
-		pts.append(Vector2(x, base_y - rng.randf_range(0.0, amp)))
-		x += rng.randf_range(30.0, 70.0)
-	pts.append(Vector2(W + 20.0, H))
-	var poly := Polygon2D.new()
-	poly.polygon = pts
-	poly.color = col
-	poly.z_index = z
-	add_child(poly)
-
-
 func _chain(x: float) -> void:
 	var holder := Node2D.new()
-	holder.position = Vector2(x, -10.0)
+	holder.position = Vector2(x, -6.0)
 	holder.z_index = -2
 	add_child(holder)
-	for i in 14:
-		var link := Polygon2D.new()
-		link.polygon = _rect(-5.0, i * 24.0, 10.0, 18.0)
-		link.color = Color(0.2, 0.15, 0.16) if i % 2 == 0 else Color(0.28, 0.2, 0.2)
+	for i in 8:
+		var link := Sprite2D.new()
+		link.texture = load(ART + "chain.png")
+		link.centered = false
+		link.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		link.scale = Vector2.ONE * 3.0
+		link.position = Vector2(-12.0, i * 60.0)
 		holder.add_child(link)
 	var tw := holder.create_tween().set_loops()
 	tw.tween_property(holder, "rotation", 0.04, 2.4).set_trans(Tween.TRANS_SINE)

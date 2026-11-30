@@ -8,6 +8,7 @@ extends SceneTree
 ##   endings  : üç son (seçimlere göre), bitiş kartı, kalıcı rozetler, ana menüde rozetler, debug araçları
 ##              (-- endings_full: tam oynanış, dakikalar sürer, varsayılan çalıştırmaya dahil değildir)
 ##   sprites  : insan şablonları sağa bakar (kod çevirmeleri buna güvenir), meleğin ten rengi
+##   art      : sahne arka planları ve kapı (piksel-art PNG'ler: boyutlar, ara sahneler, 3. level kapısı)
 ##   effects  : yetenek efektleri (halka, parçacık, afterimage, smear, kanat, ışık sütunu, rüzgar shader'ı)
 ## Çalıştırma (oyun/ klasöründen):
 ##   godot --headless --path . -s res://tests/features_test.gd            (hepsi)
@@ -130,6 +131,9 @@ func _run() -> void:
 	if all or "sprites" in only:
 		print("== Sprite yönü ve renk")
 		_test_sprites()
+	if all or "art" in only:
+		print("== Sahne resimleri ve kapı")
+		await _test_art()
 	if all or "effects" in only:
 		print("== Yetenek efektleri")
 		await _test_effects()
@@ -446,6 +450,9 @@ func _test_save() -> void:
 	for i in 40:
 		await process_frame
 	var menu := current_scene
+	if menu.get("_intro") == true:   # uygulamanın ilk menüsü giriş ekranıyla açılır: bir tuşla geç
+		await key(KEY_SPACE)
+		await frames(5)
 	var cont := _button(menu, "Continue")
 	check("menü: kayıt varken Continue var", cont != null)
 	check("menü: ilk düğme Continue ve seçili", root.gui_get_focus_owner() == cont, root.gui_get_focus_owner())
@@ -972,7 +979,7 @@ func _test_world() -> void:
 	flow.play_cutscene("mountain_to_clouds", 3)
 	await frames(120)
 	var cut := current_scene
-	check("cutscene: ışık merdiveni kurulu (9 basamak)", cut.find_children("*", "ColorRect", true, false).filter(func(c: ColorRect) -> bool: return c.size == Vector2(58, 10)).size() == 9)
+	check("cutscene: ışık merdiveni kurulu (9 basamak)", _art_names(cut).count("light_step.png") == 9, _art_names(cut))
 	check("cutscene: basamak zıplama yardımcısı var", cut.has_method("_hop"))
 	flow.start_new_game()
 	await _level_ready(LEVELS[0])
@@ -1225,6 +1232,9 @@ func _run_ending_skip(id: String, award: bool) -> void:
 	await frames(240)
 	var sc := current_scene
 	check("son: %s: kapı, bekçi ve oyuncu kuruldu" % id, sc._gate != null and sc.get_child_count() > 10, sc.get_child_count())
+	var names := _art_names(sc)
+	check("son: %s: gökyüzü, bulut zemini ve kapı piksel-art" % id, ("heaven_sky.png" in names and "cloud_floor_l.png" in names
+			and "cloud_floor_r.png" in names and "gate_frame.png" in names and "gate_door.png" in names), names)
 	await _press_pause()
 	for i in 400:
 		if sc.get("_card_open") == true:
@@ -1433,6 +1443,88 @@ func _eye_offset(rows: Array) -> float:
 				sum += c
 			return sum / cols.size() - (first + last) / 2.0
 	return NAN
+
+
+## Bir sahnenin altındaki tüm piksel-art (assets/cutscenes) dosya adları
+func _art_names(root_node: Node) -> Array:
+	var out := []
+	for n in root_node.find_children("*", "Sprite2D", true, false):
+		var tex: Texture2D = (n as Sprite2D).texture
+		if tex != null and tex.resource_path.begins_with("res://assets/cutscenes/"):
+			out.append(tex.resource_path.get_file())
+	return out
+
+
+func _test_art() -> void:
+	# Üretilen PNG'ler (tools/make_cutscene_art.gd): var, doğru boyutta, boş değil; arka planlar tamamen opak
+	var sizes := {
+		"forest_dusk.png": Vector2i(384, 216), "summit_night.png": Vector2i(384, 216), "heaven_sky.png": Vector2i(384, 216),
+		"night_village.png": Vector2i(384, 216), "dawn_village.png": Vector2i(384, 216), "hell.png": Vector2i(384, 216),
+		"cloud_floor_l.png": Vector2i(192, 48), "cloud_floor_r.png": Vector2i(192, 48),
+		"gate_frame.png": Vector2i(128, 148), "gate_door.png": Vector2i(30, 80), "gate_level.png": Vector2i(80, 96),
+		"light_step.png": Vector2i(22, 9), "feather_big.png": Vector2i(18, 38), "chain.png": Vector2i(8, 20),
+	}
+	var bad := []
+	for file: String in sizes:
+		var tex := load("res://assets/cutscenes/" + file) as Texture2D
+		if tex == null or Vector2i(tex.get_size()) != sizes[file]:
+			bad.append(file)
+			continue
+		var img := tex.get_image()
+		var opaque := 0
+		for y in img.get_height():
+			for x in img.get_width():
+				if img.get_pixel(x, y).a > 0.99:
+					opaque += 1
+		var total := img.get_width() * img.get_height()
+		var is_backdrop: bool = sizes[file] == Vector2i(384, 216)
+		if opaque == 0 or (is_backdrop and opaque != total):
+			bad.append("%s (opak %d/%d)" % [file, opaque, total])
+	check("resim: 14 piksel-art dosyası var, doğru boyutta, arka planlar tam dolu", bad.is_empty(), bad)
+	# Kapının çerçevesindeki boşluk 60 piksel geniş (sütunlar arası); iki kanat onu tam kapatır
+	check("resim: iki kapı kanadı çerçevenin boşluğunu kapatır (2 x 30 = 60)", sizes["gate_door.png"].x * 2 == 60)
+
+	# Ara sahneler arka planlarını bu resimlerden alır
+	flow.saving_enabled = false
+	flow.play_cutscene("forest_to_mountain", 0)
+	await _wait_scene("res://scenes/cutscenes/cutscene.tscn")
+	await frames(20)
+	var n1 := _art_names(current_scene)
+	check("ara sahne: orman -> dağ akşam resmini kullanır", "forest_dusk.png" in n1, n1)
+	var bg1: Sprite2D = null
+	for n in current_scene.find_children("*", "Sprite2D", true, false):
+		if (n as Sprite2D).texture != null and (n as Sprite2D).texture.resource_path.ends_with("forest_dusk.png"):
+			bg1 = n
+	check("ara sahne: resim tam ekranı kaplar (384x216 x 3 = 1152x648), yakın komşu", bg1 != null and bg1.scale == Vector2(3, 3)
+			and bg1.position == Vector2.ZERO and bg1.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST)
+	flow.go_to_main_menu()
+	await _wait_scene("res://scenes/ui/main_menu.tscn")
+	flow.play_cutscene("mountain_to_clouds", 0)
+	await _wait_scene("res://scenes/cutscenes/cutscene.tscn")
+	var n2 := []
+	for i in 900:
+		n2 = _art_names(current_scene)
+		if "light_step.png" in n2:
+			break
+		await frames(1)
+	check("ara sahne: dağ -> bulutlar zirve gecesini ve ışık basamaklarını kullanır", "summit_night.png" in n2 and "light_step.png" in n2, n2)
+	flow.go_to_main_menu()
+	await _wait_scene("res://scenes/ui/main_menu.tscn")
+
+	# 3. level: kapı bölgesinin üstünde piksel-art kapı var, küçük yazı yok
+	await open_level(LEVELS[2], false)
+	var gate: Node2D = lv.ent("Gate")
+	var gate_sprite: Sprite2D = null
+	for n in lv.find_children("*", "Sprite2D", true, false):
+		if (n as Sprite2D).texture != null and (n as Sprite2D).texture.resource_path.ends_with("gate_level.png"):
+			gate_sprite = n
+	check("L3 kapı: piksel-art kapı resmi var", gate_sprite != null)
+	if gate_sprite != null:
+		var tex_size := gate_sprite.texture.get_size() * gate_sprite.scale
+		check("L3 kapı: resim kapı bölgesini tam kaplar (%s)" % [gate.size], gate_sprite.position == gate.position and tex_size == gate.size,
+				[gate_sprite.position, tex_size, gate.position, gate.size])
+		check("L3 kapı: karoların üstünde ama oyuncunun arkasında (z)", gate_sprite.z_index > 0 and gate_sprite.z_index < lv.player.z_index, gate_sprite.z_index)
+	check("L3 kapı: bölgenin kendi yazısı kaldırıldı", not gate.get("label_text"), gate.get("label_text"))
 
 
 func _test_sprites() -> void:

@@ -105,17 +105,52 @@ func _run() -> void:
 	print("== Ana menü")
 	change_scene_to_file("res://scenes/ui/main_menu.tscn")
 	await frames(10)
-	var title_ok := current_scene.find_children("*", "Label", true, false) \
-			.any(func(l: Label) -> bool: return l.text.replace(char(10), " ") == "From the Heavens")
-	check("başlık 'From the Heavens'", title_ok)
+	var texts: Array = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text.replace(char(10), " "))
+	check("başlık 'Fallen Light'", "Fallen Light" in texts, texts)
+	check("eski ad ve 'fairy tale' sloganı menüde yok", not texts.any(func(t: String) -> bool: return "Heavens" in t or "fairy" in t.to_lower()), texts)
 	var play_btn: Button = current_scene.find_children("*", "Button", true, false)[0]
 	check("giriş ekranı: düğmeler görünmez, odak yok", play_btn.get_parent().modulate.a == 0.0 and focused() == null)
+	# Giriş ekranı: logo (başlık + tüy) üst ortada, altta yanıp sönen "Press any button to continue"
+	var logo: Control = current_scene._logo
+	var prompt: Label = current_scene._prompt
+	await frames(3)
+	var logo_cx := logo.global_position.x + logo.size.x * logo.scale.x / 2.0
+	check("giriş ekranı: logo üst ortada", absf(logo_cx - 576.0) < 4.0 and logo.global_position.y < 80.0 and logo.modulate.a == 1.0, [logo_cx, logo.global_position])
+	check("giriş ekranı: tüy logonun içinde", current_scene._feather.get_parent() == logo)
+	# Arka plan resmi: yerinde durur (süzülme yok), kendi squiggle grubu var ve arayüzünkinden zayıf
+	var art_group := current_scene._art.get_parent().get_parent() as CanvasGroup
+	var ui_group := current_scene._host.get_parent() as CanvasGroup
+	var art_pos: Vector2 = current_scene._art.position
+	var art_scale: Vector2 = current_scene._art.scale
+	await create_timer(0.7).timeout
+	check("menü arka planı: kendi squiggle grubu var ve arayüzden zayıf", art_group != null and ui_group != null and art_group.material != null
+			and float(art_group.material.get_meta("strength")) < float(ui_group.material.get_meta("strength")),
+			[art_group.material.get_meta("strength") if art_group else null, ui_group.material.get_meta("strength") if ui_group else null])
+	check("menü arka planı: yerinde durur, süzülmez", current_scene._art.position == art_pos and current_scene._art.scale == art_scale
+			and art_pos == Vector2.ZERO and art_scale.x > 1.0 and art_scale.x < 1.06, [art_pos, art_scale, current_scene._art.position, current_scene._art.scale])
+	check("giriş ekranı: altta 'Press any button to continue'", prompt.visible and prompt.text == "Press any button to continue" \
+			and prompt.get_global_rect().position.y > 520.0, prompt.get_global_rect())
+	var lo := 1.0
+	var hi := 0.0
+	for i in 12:   # ~3 sn: bir tam yanıp sönme (periyot ~2.4 sn)
+		await create_timer(0.25).timeout
+		lo = minf(lo, prompt.modulate.a)
+		hi = maxf(hi, prompt.modulate.a)
+	check("giriş ekranı: yazı belirir ve söner (yanıp söner)", hi > 0.8 and lo < 0.3, [lo, hi])
 	await key(KEY_SPACE)  # herhangi bir tuş menüyü açar
 	await frames(3)
 	check("tuşa basınca menü açıldı", not current_scene.get("_intro") and focused() == play_btn)
+	await create_timer(1.3).timeout
+	check("tuşa basınca logo sol sütundaki yerine kaydı, yazı söndü", logo.global_position.x < 100.0 and absf(logo.scale.x - 1.0) < 0.01 \
+			and not prompt.visible and play_btn.get_parent().modulate.a == 1.0, [logo.global_position, logo.scale, prompt.visible])
 	var f := focused()
 	check("açılışta ilk düğme (Play) seçili", f is Button and f.text == "Play", f)
 
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")   # oyundan menüye dönüş: giriş ekranı yok, logo sütunda
+	await frames(10)
+	var logo2: Control = current_scene._logo
+	check("menüye dönüşte giriş ekranı yok: logo sol sütunda, düğmeler açık, yazı yok", not current_scene._intro and logo2.global_position.x < 100.0 \
+			and logo2.modulate.a == 1.0 and not current_scene._prompt.visible and focused() is Button, [logo2.global_position, focused()])
 	var labels := current_scene.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	check("ana menüde yetenekler düğmesi yok", not labels.any(func(t: String) -> bool: return "Abilities" in t), labels)
 	check("kayıt yokken Continue yok", not "Continue" in labels, labels)
@@ -148,6 +183,21 @@ func _run() -> void:
 	await _wait_scene("res://scenes/levels/level_1_forest.tscn")
 	check("kol A ile oyun başladı (yükleme -> Level 1)", current_scene != null \
 			and current_scene.scene_file_path == "res://scenes/levels/level_1_forest.tscn", current_scene)
+
+	# Efekt sesi: SFX bus'ı kaydırıcının üstüne sabit -9 dB kısılır (müzik ve ana ses kısılmaz)
+	if settings:
+		var old_sfx: Variant = settings.get_setting("audio_sfx")
+		var old_music: Variant = settings.get_setting("audio_music")
+		var sfx_bus := AudioServer.get_bus_index("SFX")
+		var music_bus := AudioServer.get_bus_index("Music")
+		settings.set_setting("audio_sfx", 100.0)
+		settings.set_setting("audio_music", 100.0)
+		check("ses: efektler kaydırıcı %100'deyken -9 dB", absf(AudioServer.get_bus_volume_db(sfx_bus) + 9.0) < 0.05, AudioServer.get_bus_volume_db(sfx_bus))
+		check("ses: müzik kısılmadı (%100 = 0 dB)", absf(AudioServer.get_bus_volume_db(music_bus)) < 0.05, AudioServer.get_bus_volume_db(music_bus))
+		settings.set_setting("audio_sfx", 50.0)
+		check("ses: efekt kaydırıcısı hâlâ çalışır (%50 = -6 dB kaydırıcı -9 dB kısma)", absf(AudioServer.get_bus_volume_db(sfx_bus) + 15.02) < 0.1, AudioServer.get_bus_volume_db(sfx_bus))
+		settings.set_setting("audio_sfx", old_sfx)
+		settings.set_setting("audio_music", old_music)
 
 	print("== Duraklatma")
 	var m := current_scene

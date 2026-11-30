@@ -65,6 +65,34 @@ func _setup() -> void:
 		var l: Node = ent("Lantern%d" % (i + 1))
 		l.used.connect(_on_lantern)
 	ent("Gate").entered.connect(_on_gate)
+	_make_gate_art()
+
+
+## Kapının kendisi: görünmez Gate bölgesinin üstüne piksel-art kapı (80x96 px, 3x = bölgenin boyutu) ve parıltı
+func _make_gate_art() -> void:
+	if Engine.is_editor_hint():
+		return
+	var zone: Node2D = ent("Gate")
+	var glow := Sprite2D.new()
+	glow.texture = Fx.glow()
+	glow.material = CanvasItemMaterial.new()
+	(glow.material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.modulate = Color(1.0, 0.92, 0.6, 0.5)
+	glow.position = zone.position + zone.size / 2.0 + Vector2(0, -20)
+	glow.scale = Vector2(7.0, 8.0)
+	glow.z_index = 4   # zemin ve arka plan karolarının üstünde, oyuncunun (10) arkasında
+	zone.get_parent().add_child(glow)
+	var gate := Sprite2D.new()
+	gate.texture = load("res://assets/cutscenes/gate_level.png")
+	gate.centered = false
+	gate.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	gate.scale = Vector2.ONE * 3.0
+	gate.position = zone.position
+	gate.z_index = 5
+	zone.get_parent().add_child(gate)
+	var pulse := glow.create_tween().set_loops()
+	pulse.tween_property(glow, "modulate:a", 0.7, 1.6).set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(glow, "modulate:a", 0.45, 1.6).set_trans(Tween.TRANS_SINE)
 
 
 func _start() -> void:

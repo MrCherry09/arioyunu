@@ -23,6 +23,10 @@ const BUS_MASTER := "Master"
 const BUS_MUSIC  := "Music"
 const BUS_SFX    := "SFX"
 
+## Bus'ların sabit kısması (dB): kaydırıcı 0-100 aralığını korur, bunun üstüne uygulanır.
+## SFX: efekt dosyaları ve konuşma sesleri müziğe göre yüksek kalıyordu; kaydırıcı en uçtayken bile -9 dB (genliğin ~%35'i).
+const BUS_TRIM_DB := {"SFX": -9.0}
+
 # ── Varsayılan Değerler ──────────────────────────────────────────────
 ## Her ayarın varsayılanı. Yeni ayar eklemek için buraya bir satır yeter.
 const DEFAULTS: Dictionary = {
@@ -142,4 +146,4 @@ func _set_bus_volume(bus_name: String, percent: float) -> void:
 		AudioServer.set_bus_mute(idx, true)
 	else:
 		AudioServer.set_bus_mute(idx, false)
-		AudioServer.set_bus_volume_db(idx, linear_to_db(percent / 100.0))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(percent / 100.0) + float(BUS_TRIM_DB.get(bus_name, 0.0)))

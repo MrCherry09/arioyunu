@@ -9,6 +9,8 @@ const W := 1152.0
 const H := 648.0
 const GROUND_Y := 520.0
 const STAIR_STEPS := 9
+const ART := "res://assets/cutscenes/"   ## Piksel-art arka planlar ve parçalar (tools/make_cutscene_art.gd üretir)
+const FOOT := 26.0                       ## Karakterler zeminde (çimin içinde) dursun: ayak çizgisi GROUND_Y'nin biraz altında
 
 var dialogue: DialogueBox
 var _layer: CanvasLayer
@@ -42,6 +44,20 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(_fade)
 	_play(id)
+
+
+## Piksel-art resim ya da parça: 3x ölçek, yakın komşu filtre, sol üstten yerleşir.
+## 384x216'lık resimler tam ekranı (1152x648) kaplar.
+func _art(file: String, pos := Vector2.ZERO, z := -10, k := 3.0) -> Sprite2D:
+	var sp := Sprite2D.new()
+	sp.texture = load(ART + file)
+	sp.centered = false
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.scale = Vector2.ONE * k
+	sp.position = pos
+	sp.z_index = z
+	add_child(sp)
+	return sp
 
 
 func _label(size: int, pos: Vector2) -> Label:
@@ -93,14 +109,9 @@ func _finish() -> void:
 # --- Sahneler ---
 
 func _scene_forest_to_mountain() -> void:
-	_sky(Color(0.16, 0.12, 0.28), Color(0.85, 0.45, 0.35))  # akşam
-	_mountain(Vector2(820, GROUND_Y), 380, 300, Color(0.22, 0.2, 0.34), true)
-	_mountain(Vector2(1040, GROUND_Y), 260, 200, Color(0.18, 0.17, 0.28), false)
-	for x in [40, 120, 210, 300]:
-		_tree(Vector2(x, GROUND_Y))
-	_ground(Color(0.2, 0.28, 0.18))
-	var pl := _char("player", Vector2(-40, GROUND_Y))
-	var an := _char("angel", Vector2(-110, GROUND_Y - 30))
+	_art("forest_dusk.png")   # akşam, karlı dağ, çam ormanı, patika
+	var pl := _char("player", Vector2(-40, GROUND_Y + FOOT))
+	var an := _char("angel", Vector2(-110, GROUND_Y + FOOT - 30))
 
 	await _fade_in()
 	if _done:
@@ -130,29 +141,23 @@ func _scene_forest_to_mountain() -> void:
 
 
 func _scene_mountain_to_clouds() -> void:
-	_sky(Color(0.04, 0.05, 0.14), Color(0.22, 0.24, 0.42))  # yıldızlı gece
-	_stars(70)
-	_mountain(Vector2(250, GROUND_Y + 40), 520, 160, Color(0.55, 0.6, 0.78), true)  # zirve
-	_ground(Color(0.75, 0.8, 0.9))
-	var pl := _char("player", Vector2(170, GROUND_Y))
-	var an := _char("angel", Vector2(110, GROUND_Y - 30))
+	_art("summit_night.png")   # yıldızlı gece, samanyolu, karlı zirveler ve plato
+	var pl := _char("player", Vector2(170, GROUND_Y + FOOT))
+	var an := _char("angel", Vector2(110, GROUND_Y + FOOT - 30))
 	await _fade_in()
 	if _done:
 		return
 	# Işıktan merdiven: zirveden gökyüzüne yükselen yumuşak parıltılı basamaklar sırayla belirir
 	var steps := []
 	for i in STAIR_STEPS:
-		var st := ColorRect.new()
-		st.size = Vector2(58, 10)
-		st.position = Vector2(540 + i * 52, GROUND_Y - 22 - (i + 1) * 26)
-		st.color = Color(1.35, 1.25, 0.85, 0.0)
-		st.z_index = 2
-		add_child(st)
-		var halo := _halo(st.position + Vector2(29, 5), Vector2(1.2, 0.5))
+		# ışıktan basamak (piksel-art parça 22x9): üst yüzeyi 9 piksel aşağıda, 3x ölçekle 66 px geniş
+		var st := _art("light_step.png", Vector2(540 + i * 52, GROUND_Y - 22 - (i + 1) * 26) - Vector2(4, 9), 2)
+		st.modulate.a = 0.0
+		var halo := _halo(st.position + Vector2(33, 14), Vector2(1.2, 0.5))
 		halo.modulate.a = 0.0
 		steps.append(st)
 		var t := create_tween().set_parallel()
-		t.tween_property(st, "color:a", 1.0, 0.25)
+		t.tween_property(st, "modulate:a", 1.0, 0.25)
 		t.tween_property(halo, "modulate:a", 0.55, 0.25)
 		await _wait(0.1)
 		if _done:
@@ -172,7 +177,7 @@ func _scene_mountain_to_clouds() -> void:
 	if _done:
 		return
 	for i in STAIR_STEPS:
-		var top: Vector2 = (steps[i] as ColorRect).position + Vector2(29, 0)
+		var top: Vector2 = (steps[i] as Sprite2D).position + Vector2(33, 9)
 		_hop(an, top + Vector2(-34, -34), 22.0, 0.3)   # melek biraz geriden ve yukarıdan
 		await _hop(pl, top, 20.0, 0.3)
 		if _done:

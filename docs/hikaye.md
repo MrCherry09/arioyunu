@@ -1,4 +1,4 @@
-# From the Heavens — Hikâye Senaryosu
+# Fallen Light — Hikâye Senaryosu
 
 > Masalsı bir 2D platformer + bulmaca. Sürgün edilmiş bir melek ve onun "yardımcısı" olan sıradan biri.
 > **[KARAR]** ile işaretli yerler henüz kesinleşmedi. İsimler geçicidir.
@@ -363,3 +363,19 @@ ana menünün sağ üstünde gösterilir: kazanılan renkli ve adlı, kazanılma
 
 Hata ayıklama paneli (F1): **Endings** bölümü her sonu doğrudan oynatır (rozet vermez), "Unlock all badges" /
 "Clear badges" rozetleri açar/siler. Tam oynanış testi: `godot --headless --path . -s res://tests/features_test.gd -- endings_full`
+
+### Ara sahne ve son resimleri (piksel-art)
+Tüm arka planlar, kapı ve küçük parçalar `oyun/assets/cutscenes/*.png` içindedir (384x216 arka planlar 3x ölçekle tam ekranı
+kaplar). Resimler `oyun/tools/make_cutscene_art.gd` (+ `pixel_canvas.gd`) ile **kodla çizilir**, yani elle düzeltilebilir ama
+asıl kaynak betiktir: değiştirmek için betikte ilgili `_make_xxx` fonksiyonunu düzenle ve
+`godot --headless --path . -s res://tools/make_cutscene_art.gd -- hell` (ad vermezsen hepsi) çalıştır, sonra
+`godot --headless --path . --import`. Kullanım yerleri:
+
+| Resim | Nerede |
+|---|---|
+| `forest_dusk`, `summit_night`, `light_step` | ara sahneler: orman -> dağ, dağ -> bulutlar (ışık basamakları) |
+| `heaven_sky`, `cloud_floor_l/r`, `gate_frame`, `gate_door` | kapı önü: iyi ve ihanet sonu, kötü sonun başlangıcı |
+| `hell`, `chain` | düşüş sonu (cehennem) |
+| `night_village` | iyi son (köyün üstünde iki ışık) |
+| `dawn_village`, `feather_big` | ihanet sonu (sabah, tek tüy) |
+| `gate_level` | 3. leveldeki gerçek kapı (`Gate` bölgesinin üstüne oturur: 80x96 px x 3 = 240x288) |

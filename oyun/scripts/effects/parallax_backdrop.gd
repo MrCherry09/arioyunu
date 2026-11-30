@@ -139,7 +139,7 @@ func _build_forest() -> void:
 	var gy := horizon_y - _ref.y   # zemin çizgisi, yerel y
 	_sky_art(FOREST + "sky.png", -6)
 	_art(FOREST + "clouds.png", 0.05, 0.0, -5, -324.0, 5.0)
-	_art(FOREST + "mountains.png", 0.1, 0.6, -4, -300.0)
+	_art(FOREST + "mountains.png", 0.1, 0.6, -4, -300.0, 0.0, false, 0.3)   # tepeler resmin üst kenarına değer: kesik görünmesin, sisle sönsün
 	_art(FOREST + "hills.png", 0.3, 1.0, -3, gy - 480.0)
 
 
