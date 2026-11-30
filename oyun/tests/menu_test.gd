@@ -108,6 +108,11 @@ func _run() -> void:
 	var title_ok := current_scene.find_children("*", "Label", true, false) \
 			.any(func(l: Label) -> bool: return l.text.replace(char(10), " ") == "From the Heavens")
 	check("başlık 'From the Heavens'", title_ok)
+	var play_btn: Button = current_scene.find_children("*", "Button", true, false)[0]
+	check("giriş ekranı: düğmeler görünmez, odak yok", play_btn.get_parent().modulate.a == 0.0 and focused() == null)
+	await key(KEY_SPACE)  # herhangi bir tuş menüyü açar
+	await frames(3)
+	check("tuşa basınca menü açıldı", not current_scene.get("_intro") and focused() == play_btn)
 	var f := focused()
 	check("açılışta ilk düğme (Play) seçili", f is Button and f.text == "Play", f)
 

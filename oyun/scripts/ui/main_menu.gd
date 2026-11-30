@@ -6,6 +6,8 @@ extends Control
 ##   • Quit
 ## Yetenekler ekranı burada yok: oyun içinden (duraklatma menüsü) açılır.
 ## Alt ekranlarda B / Esc geri döner.
+## Oyun ilk açıldığında sadece resim ve başlık görünür (giriş ekranı); herhangi bir tuş, tık veya
+## kol düğmesi menünün geri kalanını yavaşça açar. Oyundan menüye dönünce giriş ekranı atlanır.
 
 const OptionsMenu := preload("res://scripts/ui/options_menu.gd")
 
@@ -23,7 +25,11 @@ var _feather_y := 0.0
 var _art: TextureRect
 var _hint: HBoxContainer
 var _settings_btn: Button
+var _saved_label: Label
 var _t := 0.0
+var _intro := false                  ## giriş ekranı açık mı (sadece resim + başlık)
+var _intro_nodes: Array[CanvasItem] = []  ## girişte gizlenen her şey
+static var _intro_shown := false     ## giriş ekranı uygulama başına bir kez gösterilir
 
 
 func _ready() -> void:
@@ -32,7 +38,38 @@ func _ready() -> void:
 	Sfx.music(Sfx.MUSIC_MENU)
 	_build_ui()
 	UiKit.on_device_changed(self, _on_device_changed)
-	# Kol/klavye ile gezinebilmek için ilk düğme seçili başlasın
+	if not _intro_shown:
+		_intro_shown = true
+		_start_intro()
+	else:
+		# Kol/klavye ile gezinebilmek için ilk düğme seçili başlasın
+		_btn_container.get_child(0).grab_focus.call_deferred()
+
+
+## Giriş ekranı: başlık dışındaki her şey saydam. Yerleşim değişmesin diye gizlemek yerine
+## saydamlaştırılır; girdi _input'ta yutulur, böylece görünmeyen düğmelere basılamaz.
+func _start_intro() -> void:
+	_intro = true
+	for n in _intro_nodes:
+		n.modulate.a = 0.0
+
+
+func _input(event: InputEvent) -> void:
+	if not _intro:
+		return
+	var pressed := (event is InputEventKey or event is InputEventMouseButton \
+			or event is InputEventJoypadButton) and event.is_pressed() and not event.is_echo()
+	get_viewport().set_input_as_handled()
+	if pressed:
+		_end_intro()
+
+
+func _end_intro() -> void:
+	_intro = false
+	Sfx.play("ui_select")
+	var tw := create_tween().set_parallel()
+	for i in _intro_nodes.size():
+		tw.tween_property(_intro_nodes[i], "modulate:a", 1.0, 0.45).set_delay(i * 0.06)
 	_btn_container.get_child(0).grab_focus.call_deferred()
 
 
@@ -104,9 +141,9 @@ Heavens", 92, Doodle.PAPER, 15)
 	_add_button("Quit", _on_quit)
 
 	if not info.is_empty():
-		var s := UiKit.chalk("Saved: %s" % info.get("summary", ""), 19, UiKit.CHALK, 6)
+		_saved_label = UiKit.chalk("Saved: %s" % info.get("summary", ""), 19, UiKit.CHALK, 6)
 		vbox.add_child(UiKit.spacer(10))
-		vbox.add_child(s)
+		vbox.add_child(_saved_label)
 
 	# Başlığın yanında süzülen tüy (düşen meleğin tüyü gibi)
 	_feather = UiKit.icon("feather", 78.0, Doodle.SUN_LIGHT)
@@ -133,6 +170,10 @@ Heavens", 92, Doodle.PAPER, 15)
 	_hint.offset_bottom = -14
 	_front.add_child(_hint)
 	_fill_hint()
+
+	_intro_nodes.assign([underline, tagline, _btn_container, _feather, version_label, _hint])
+	if _saved_label:
+		_intro_nodes.append(_saved_label)
 
 
 ## Sol kenarda koyu kızıl bir gölge (başlık ve düğmeler resmin üstünde okunsun), altta ince bir şerit
