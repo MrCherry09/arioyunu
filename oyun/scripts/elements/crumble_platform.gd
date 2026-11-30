@@ -1,10 +1,17 @@
+@tool
 extends StaticBody2D
 ## Üstüne basınca titreyip çöken, bir süre sonra geri gelen platform. Orijin sol üst.
 
-@export var size := Vector2(120, 24)
+@export var size := Vector2(120, 24):
+	set(v):
+		size = v
+		queue_redraw()
 @export var shake_time := 0.45
 @export var respawn_time := 2.0
-@export var color := Color(0.75, 0.6, 0.4)
+@export var color := Color(0.75, 0.6, 0.4):
+	set(v):
+		color = v
+		queue_redraw()
 
 var _vis: ColorRect
 var _col: CollisionShape2D
@@ -13,6 +20,8 @@ var _gen := 0  ## reset() eski zamanlayıcıları geçersiz kılsın diye
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("resettable")
 	_vis = ColorRect.new()
 	_vis.size = size
@@ -37,6 +46,15 @@ func _ready() -> void:
 	sensor.add_child(scol)
 	add_child(sensor)
 	sensor.body_entered.connect(_on_sensor_body_entered)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), color)
+	for x in range(12, int(size.x), 24):
+		draw_line(Vector2(x, 2), Vector2(x - 6, size.y - 2), color.darkened(0.4), 2.0)
+	EditorPreview.text(self, Vector2(0, -6), name + " (crumbles)", color.lightened(0.4))
 
 
 func _on_sensor_body_entered(body: Node2D) -> void:

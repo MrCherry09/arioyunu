@@ -67,6 +67,28 @@ func focused() -> Control:
 	return root.gui_get_focus_owner()
 
 
+func _abilities_menu() -> AbilitiesMenu:
+	for n in current_scene.find_children("*", "Control", true, false):
+		if n is AbilitiesMenu and not n.is_queued_for_deletion():
+			return n
+	return null
+
+
+func _skill_nodes(am: Control) -> Array:
+	return am.find_children("Node_*", "Control", true, false).filter(func(n: Node) -> bool: return n is SkillNode)
+
+
+func _find_button(n: Node, text: String) -> Button:
+	for b: Button in n.find_children("*", "Button", true, false):
+		if b.text == text:
+			return b
+	return null
+
+
+func _glyphs(n: Node) -> Array:
+	return n.find_children("*", "Control", true, false).filter(func(c: Node) -> bool: return c is InputGlyph)
+
+
 func _pause_menu() -> Control:
 	for n in current_scene.find_children("*", "Control", true, false):
 		if n.has_method("pause") and n.has_method("resume"):
@@ -75,6 +97,8 @@ func _pause_menu() -> Control:
 
 
 func _run() -> void:
+	root.get_node("GameManager").save_path = "user://test_savegame.json"
+	root.get_node("GameManager").delete_save()
 	var settings := root.get_node_or_null("SettingsManager")
 	var old_shake: Variant = settings.get_setting("screenshake") if settings else null
 
@@ -87,11 +111,12 @@ func _run() -> void:
 	var f := focused()
 	check("açılışta ilk düğme (Play) seçili", f is Button and f.text == "Play", f)
 
+	var labels := current_scene.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	check("ana menüde yetenekler düğmesi yok", not labels.any(func(t: String) -> bool: return "Abilities" in t), labels)
+	check("kayıt yokken Continue yok", not "Continue" in labels, labels)
+
 	# Ayarlara gir ve geri dön (klavye)
 	await key(KEY_DOWN)
-	f = focused()
-	if f is Button and f.text == "Continue":  # kayıt varsa araya Continue girer
-		await key(KEY_DOWN)
 	check("aşağı ok ile Settings seçildi", focused() is Button and focused().text == "Settings", focused())
 	await key(KEY_ENTER)
 	await frames(3)
@@ -101,6 +126,13 @@ func _run() -> void:
 	back.pressed.emit()
 	await frames(3)
 	check("ayarlardan dönünce Settings düğmesi seçili", focused() is Button and focused().text == "Settings", focused())
+
+	# Ayarlarda B: geri
+	await key(KEY_ENTER)
+	await frames(3)
+	await pad(JOY_BUTTON_B)
+	await frames(2)
+	check("ayarlarda kolda B: ana menüye döndü", focused() is Button and focused().text == "Settings", focused())
 
 	# Kol ile oyuna başla: yukarı çık, A'ya bas
 	await pad(JOY_BUTTON_DPAD_UP)
@@ -125,6 +157,48 @@ func _run() -> void:
 	check("tekrar Esc: oyun devam", not paused and not pm.visible)
 	await pad(JOY_BUTTON_START)
 	check("kolda Start: oyun durdu", paused and pm.visible)
+
+	# Yetenekler ekranı (oyun içinden): kilitli/açık durum ve klavye + kol tuşları
+	await key(KEY_DOWN)
+	check("pause: aşağı ok ile Abilities & Skills", focused() is Button and focused().text == "Abilities & Skills",
+			focused())
+	await key(KEY_ENTER)
+	await frames(3)
+	var am2 := _abilities_menu()
+	check("pause > yetenekler açıldı, oyun hâlâ duraklı", am2 != null and paused)
+	if am2:
+		var nodes := _skill_nodes(am2)
+		check("yetenekler: 4 tüy + 7 temel hareket düğümü", nodes.size() == 11, nodes.size())
+		check("yetenekler: ilk düğüm (çift zıplama) seçili", focused() is SkillNode and focused().id == "double_jump", focused())
+		var locked := nodes.filter(func(n: SkillNode) -> bool: return n.locked).map(func(n: SkillNode) -> String: return n.id)
+		check("Level 1 başında 4 tüy yeteneği kilitli", locked.size() == 4
+				and Abilities.UNLOCKABLE.all(func(id: String) -> bool: return id in locked), locked)
+		am2.find_child("Node_jump", true, false).grab_focus()
+		await frames(3)
+		var g := _glyphs(am2)
+		check("zıplama: klavyede Space", g.any(func(x: InputGlyph) -> bool:
+				return x.kind == InputGlyph.Kind.KEY and x.text == "Space"), g.map(func(x: InputGlyph) -> String: return x.text))
+		check("zıplama: kolda A", g.any(func(x: InputGlyph) -> bool:
+				return x.kind == InputGlyph.Kind.FACE and x.text == "A"))
+		am2.find_child("Node_dash", true, false).grab_focus()
+		await frames(3)
+		var dash_g := _glyphs(am2)
+		check("dash (kilitli): klavyede Shift, kolda X", dash_g.any(func(x: InputGlyph) -> bool: return x.text == "Shift")
+				and dash_g.any(func(x: InputGlyph) -> bool: return x.kind == InputGlyph.Kind.FACE and x.text == "X"))
+		check("kilitli tüy: açıklama (bir tüy seni bekliyor)", "waits" in am2._desc.text, am2._desc.text)
+		am2.find_child("Node_move", true, false).grab_focus()
+		await frames(3)
+		var move_g := _glyphs(am2)
+		check("yürüme: kolda tek çubuk glifi", move_g.any(func(x: InputGlyph) -> bool: return x.both_ways))
+		var first := focused()
+		await pad(JOY_BUTTON_DPAD_RIGHT)
+		check("kol D-pad ile düğümler arasında gezinme", focused() != first and focused() is SkillNode, focused())
+	await pad(JOY_BUTTON_B)
+	await frames(2)
+	check("kolda B: yeteneklerden pause menüsüne (oyun duraklı)", _abilities_menu() == null and paused and pm.visible
+			and focused() is Button and focused().text == "Abilities & Skills", focused())
+	check("kayıt yokken 'Load Checkpoint' gizli", not _find_button(pm, "Load Checkpoint").visible)
+
 	await key(KEY_DOWN)
 	await key(KEY_ENTER)
 	await frames(3)

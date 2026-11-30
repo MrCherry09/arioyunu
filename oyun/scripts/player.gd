@@ -5,6 +5,8 @@ extends CharacterBody2D
 ## dash, duvar kayma/zıplama, yere çakılma, süzülme, kayma/sürünme,
 ## tek yönlü platformdan inme. Ortamla etkileşim: zıplama yastığı, rüzgar,
 ## buz/bant zemin, kırılabilir blok, düşman.
+## Çift zıplama, süzülme, dash ve yukarı akım tüylerle açılır (bkz. Abilities). Varsayılan: hepsi açık
+## (test odaları); leveller açılış durumunu GameFlow'dan ayarlar.
 
 @export_group("Hareket")
 @export var speed := 320.0
@@ -48,6 +50,10 @@ extends CharacterBody2D
 
 signal respawned
 signal died
+signal abilities_changed
+## Bir hareket gerçekten yapıldı: "jump", "double_jump", "wall_jump", "glide", "updraft", "dash", "slide", "pound", "drop"
+## (eğitim ipuçları bunu dinler; bkz. TutorialHints)
+signal action_used(id: String)
 
 const COLOR_NORMAL := Color(0.95, 0.55, 0.2)
 const COLOR_DASH := Color(0.45, 0.9, 1.0)
@@ -89,8 +95,21 @@ var _gliding := false
 ## Diyalog sırasında true: oyuncu girdileri yok sayılır, karakter yavaşça durur
 var input_locked := false
 
+## Hata ayıklama (bkz. DebugTools): ölümsüzlük ve duvarlardan geçerek uçma
+var god := false
+var noclip := false
+
+## Bu x'in sağına geçilemez (INF: sınır yok). Ör. melekle tanışmadan önce açılış alanında tutar
+var x_max := INF
+
+var _auto_x := NAN      ## walk_to: kilitliyken kendiliğinden yürünecek x
+var _auto_t := 0.0
+
 ## Hikâye eşyaları: {"rope": 1, "wood": 3}
 var items: Dictionary = {}
+
+## Açık tüy yetenekleri: {"double_jump": true, ...}
+var abilities: Dictionary = {}
 
 @onready var _visual: ColorRect = $Visual  ## Eski renkli kutu: gizli, sprite yoksa yedek
 var _sprite: Sprite2D
@@ -102,6 +121,8 @@ var _shape: RectangleShape2D
 func _ready() -> void:
 	GameInput.setup()
 	add_to_group("player")
+	if abilities.is_empty():
+		set_abilities(Abilities.UNLOCKABLE)
 	_spawn = global_position
 	_make_sprite()
 	# Kayarken boyutu değiştireceğiz; sahnedeki paylaşılan şekli bozmamak için kopyala
@@ -116,6 +137,30 @@ func set_spawn(pos: Vector2) -> void:
 	_spawn = pos
 
 
+## Tüy yeteneği açık mı? (temel hareketler her zaman açık)
+func can(id: String) -> bool:
+	return not Abilities.is_unlockable(id) or abilities.has(id)
+
+
+func set_abilities(list: Array) -> void:
+	abilities.clear()
+	for id: String in list:
+		abilities[id] = true
+	if not can(Abilities.DOUBLE_JUMP):
+		_air_jumps_left = 0
+	abilities_changed.emit()
+
+
+func unlock(id: String) -> void:
+	if not abilities.has(id):
+		abilities[id] = true
+		abilities_changed.emit()
+
+
+func _max_air_jumps() -> int:
+	return air_jumps if can(Abilities.DOUBLE_JUMP) else 0
+
+
 func is_attacking() -> bool:
 	return _dash_timer > 0.0 or _pounding
 
@@ -128,13 +173,28 @@ func bounce(strength: float) -> void:
 	_jumping = false
 	_coyote = 0.0
 	_buffer = 0.0
-	_air_jumps_left = air_jumps
+	_air_jumps_left = _max_air_jumps()
 	_can_air_dash = true
 
 
-func die() -> void:
+## force: ölümsüzlük (god) açıkken bile (ör. haritadan düşünce)
+func die(force := false) -> void:
+	if god and not force:
+		return
 	died.emit()
 	respawn()
+
+
+## Girdi kilitliyken (sahne sırasında) oyuncuyu x'e kendiliğinden yürüt; varınca döner
+func walk_to(x: float) -> void:
+	_auto_x = x
+	_auto_t = 0.0
+	while not is_nan(_auto_x) and is_inside_tree():
+		await get_tree().physics_frame
+
+
+func _used(id: String) -> void:
+	action_used.emit(id)
 
 
 func add_wind(zone: Node) -> void:
@@ -149,10 +209,27 @@ func remove_wind(zone: Node) -> void:
 # --- Fizik ---
 
 func _physics_process(delta: float) -> void:
+	if noclip:
+		var fly := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("jump", "down"))
+		global_position += fly * (2400.0 if Input.is_action_pressed("dash") else 900.0) * delta
+		velocity = Vector2.ZERO
+		_update_sprite(COLOR_NORMAL)
+		return
 	if input_locked:
 		if not is_on_floor():
 			velocity.y += gravity * delta
-		velocity.x = move_toward(velocity.x, 0.0, friction * delta)
+		if not is_nan(_auto_x):
+			var dx := _auto_x - global_position.x
+			_auto_t += delta
+			if absf(dx) < 10.0 or _auto_t > 4.0:
+				_auto_x = NAN
+			else:
+				_facing = signf(dx)
+				velocity.x = move_toward(velocity.x, _facing * speed * 0.55, acceleration * delta)
+				if is_on_floor() and is_on_wall():
+					velocity.y = jump_velocity
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, friction * delta)
 		_finish_move(COLOR_NORMAL)
 		return
 
@@ -168,7 +245,7 @@ func _physics_process(delta: float) -> void:
 
 	if on_floor:
 		_coyote = coyote_time
-		_air_jumps_left = air_jumps
+		_air_jumps_left = _max_air_jumps()
 		_can_air_dash = true
 		_pounding = false
 		_jumping = false
@@ -193,10 +270,11 @@ func _physics_process(delta: float) -> void:
 		_buffer = 0.0
 		_coyote = 0.0
 		jump_pressed = false
+		_used("drop")
 
 	# --- Dash: kısa süre yerçekimsiz, sabit hızla ileri atıl ---
-	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0 and _dash_timer <= 0.0 \
-			and (on_floor or _can_air_dash) and _can_stand():
+	if Input.is_action_just_pressed("dash") and can(Abilities.DASH) and _dash_cd <= 0.0 \
+			and _dash_timer <= 0.0 and (on_floor or _can_air_dash) and _can_stand():
 		_end_slide()
 		_dash_timer = dash_time
 		_dash_cd = dash_cooldown
@@ -204,6 +282,7 @@ func _physics_process(delta: float) -> void:
 		_pounding = false
 		if not on_floor:
 			_can_air_dash = false
+		_used("dash")
 
 	if _dash_timer > 0.0:
 		_dash_timer -= delta
@@ -216,6 +295,7 @@ func _physics_process(delta: float) -> void:
 	# --- Yere çakılma: havada S ---
 	if not on_floor and not _pounding and not _sliding and Input.is_action_just_pressed("down"):
 		_pounding = true
+		_used("pound")
 	if _pounding:
 		velocity = Vector2(0.0, pound_speed)
 		_finish_move(COLOR_POUND)
@@ -250,8 +330,8 @@ func _physics_process(delta: float) -> void:
 	var wind := _wind_force()
 	# Süzülme: Space basılı ve havada. Zıplamanın tepesine yaklaşınca ya da yukarı akımdayken
 	# başlar; başladıktan sonra Space bırakılana kadar sürer (akım yukarı itse bile kesilmez).
-	var gliding := not on_floor and not wall_sliding and Input.is_action_pressed("jump") \
-			and (_gliding or velocity.y > -60.0 or wind.y < 0.0)
+	var gliding := can(Abilities.GLIDE) and not on_floor and not wall_sliding \
+			and Input.is_action_pressed("jump") and (_gliding or velocity.y > -60.0 or wind.y < 0.0)
 	if not on_floor:
 		velocity.y += gravity * delta
 		if wall_sliding:
@@ -264,8 +344,10 @@ func _physics_process(delta: float) -> void:
 	# böylece karşı rüzgarda yavaşlar, rüzgar yönünde hızlanır, dururken sürüklenirsin.
 	var wind_mult := glide_wind_mult if gliding else 1.0
 	var drift := wind.x * wind_mult * wind_drift
+	# Yukarı akımda süzülürken yükselmek "Updraft" yeteneği ister; yoksa akım güçlenmez (sadece yavaşlatır)
+	var lift_mult := wind_mult if wind.y > 0.0 or can(Abilities.UPDRAFT) else 1.0
 	if wind.y != 0.0 and not (on_floor and wind.y < 0.0):  # yerde dururken titremesin
-		velocity.y += wind.y * wind_mult * delta
+		velocity.y += wind.y * lift_mult * delta
 		if wind.y < 0.0:
 			velocity.y = maxf(velocity.y, -max_rise_in_wind)
 
@@ -275,19 +357,22 @@ func _physics_process(delta: float) -> void:
 		_buffer = 0.0
 		_coyote = 0.0
 		_jumping = true
+		_used("jump")
 	elif _buffer > 0.0 and wall_normal != Vector2.ZERO:
 		velocity = Vector2(wall_normal.x * wall_jump_push, jump_velocity)
 		_facing = signf(wall_normal.x)
 		_wall_lock = wall_jump_lock
 		_buffer = 0.0
-		_air_jumps_left = air_jumps
+		_air_jumps_left = _max_air_jumps()
 		_can_air_dash = true
 		_jumping = true
+		_used("wall_jump")
 	elif jump_pressed and _air_jumps_left > 0:
 		velocity.y = air_jump_velocity
 		_air_jumps_left -= 1
 		_buffer = 0.0
 		_jumping = true
+		_used("double_jump")
 
 	# Tuş erken bırakılırsa daha alçak zıpla
 	if Input.is_action_just_released("jump") and velocity.y < 0.0 and _jumping:
@@ -306,6 +391,10 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.x = move_toward(velocity.x, drift, friction * grip * delta)
 
+	if gliding and not _gliding:
+		_used("glide")
+	if gliding and wind.y < 0.0 and can(Abilities.UPDRAFT):
+		_used("updraft")
 	_gliding = gliding
 	var color := COLOR_NORMAL
 	if wall_sliding:
@@ -338,8 +427,11 @@ func _finish_move(color: Color) -> void:
 			if _pounding:
 				_smashed_pound = true
 
+	if x_max < INF and global_position.x > x_max:
+		global_position.x = x_max
+		velocity.x = minf(velocity.x, 0.0)
 	if global_position.y > fall_limit:
-		die()
+		die(true)
 
 
 # --- Görünüm (piksel art yolcu) ---
@@ -393,6 +485,7 @@ func _start_slide(dir: float) -> void:
 	_slide_timer = slide_time
 	_slide_dir = signf(dir) if dir != 0.0 else _facing
 	_set_small(true)
+	_used("slide")
 
 
 func _end_slide() -> void:

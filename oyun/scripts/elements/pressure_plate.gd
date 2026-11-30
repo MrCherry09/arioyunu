@@ -1,10 +1,17 @@
+@tool
 extends Area2D
 ## Basınç plakası: üstünde oyuncu veya kutu varken kanalını açar.
 ## hold_time > 0 ise zamanlı düğmedir: bırakıldıktan sonra o kadar saniye daha açık kalır.
 ## Orijin plakanın sol alt köşesi (zemin hizası).
 
-@export var channel := ""
-@export var hold_time := 0.0
+@export var channel := "":
+	set(v):
+		channel = v
+		queue_redraw()
+@export var hold_time := 0.0:
+	set(v):
+		hold_time = v
+		queue_redraw()
 
 const W := 80.0
 
@@ -15,6 +22,8 @@ var _label: Label
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("resettable")
 	collision_layer = 0
 	var base := ColorRect.new()
@@ -43,6 +52,15 @@ func _ready() -> void:
 		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_label)
 	_update_visual(false)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_rect(Rect2(0, -4, W, 4), Color(0.3, 0.3, 0.35))
+	draw_rect(Rect2(6, -10, W - 12, 6), Color(0.35, 0.95, 0.5) if hold_time <= 0.0 else Color(1.0, 0.6, 0.2))
+	var t := "plate: " + channel + ("  (%.1fs)" % hold_time if hold_time > 0.0 else "")
+	EditorPreview.text(self, Vector2(0, -16), t, Color(0.6, 1.0, 0.7))
 
 
 func _physics_process(delta: float) -> void:

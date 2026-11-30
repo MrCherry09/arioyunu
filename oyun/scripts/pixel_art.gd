@@ -1,3 +1,4 @@
+@tool
 class_name PixelArt
 ## ASCII şablondan piksel art doku üretir. Her karakter bir renge karşılık gelir ('.' = boş).
 ## Şablonlar elle düzenlenebilir: harfleri değiştirip oyunu yeniden başlatman yeterli.
@@ -488,6 +489,50 @@ const NEST := [
 ]
 const NEST_PAL := {"k": Color8(0x87, 0x59, 0x37)}
 
+## Arayüz ikonları: kilit (açılmamış yetenek) ve ışık topu (HUD sayacı)
+const LOCK := [
+	"..kkk..",
+	".k...k.",
+	".k...k.",
+	"yyyyyyy",
+	"yyyoyyy",
+	"yyyoyyy",
+	"yyyyyyy",
+]
+const LOCK_PAL := {"k": Color(0.62, 0.6, 0.72), "y": Color(0.47, 0.44, 0.6), "o": Color(0.16, 0.14, 0.26)}
+const ORB_ICON := [
+	"..yyy..",
+	".yllly.",
+	"yllwlly",
+	"ylwwwly",
+	"yllwlly",
+	".yllly.",
+	"..yyy..",
+]
+const ORB_ICON_PAL := {"y": Color(1.0, 0.72, 0.3), "l": Color(1.0, 0.9, 0.58), "w": Color(1, 1, 1)}
+
+## Meleğin yetenek tüyü (bkz. elements/feather.gd)
+const FEATHER := [
+	"...w...",
+	"..www..",
+	"..wcw..",
+	".wwcww.",
+	".wwcws.",
+	".wwcws.",
+	"wwwcwss",
+	".wwcws.",
+	".wwcws.",
+	"..wcs..",
+	"..wcs..",
+	"...c...",
+	"...g...",
+	"...g...",
+]
+const FEATHER_PAL := {
+	"w": Color(1.0, 1.0, 1.0), "s": Color(0.76, 0.82, 1.0),
+	"c": Color(0.98, 0.86, 0.55), "g": Color(0.85, 0.62, 0.28),
+}
+
 ## Kimliğe göre görünüm: sahnelere konan NPC/eşya/nesneler görünümlerini buradan bulur
 ## ([şablon, palet]). Yeni bir karakter eklemek için buraya bir satır ekle.
 static func look(id: String) -> Array:
@@ -534,6 +579,8 @@ static func look(id: String) -> Array:
 			return [KUYU, KUYU_PAL]
 		"angel":
 			return [MELEK, MELEK_PAL]
+		"feather":
+			return [FEATHER, FEATHER_PAL]
 	return []
 
 

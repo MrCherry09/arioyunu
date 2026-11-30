@@ -15,6 +15,9 @@
 [ext_resource type="Script" path="res://scripts/elements/moving_platform.gd" id="13_6myvv"]
 [ext_resource type="Script" path="res://scripts/elements/jump_pad.gd" id="14_txhsk"]
 [ext_resource type="Script" path="res://scripts/elements/door.gd" id="15_l4kfo"]
+[ext_resource type="Script" path="res://scripts/elements/feather.gd" id="90_feather"]
+[ext_resource type="Script" path="res://scripts/elements/checkpoint.gd" id="91_checkpoint"]
+[ext_resource type="Script" path="res://scripts/elements/hint_zone.gd" id="92_hint"]
 
 [node name="Level2" type="Node2D" unique_id=811077452]
 script = ExtResource("1_5lo8d")
@@ -24,6 +27,7 @@ level_subtitle = "Climb to the Stairway"
 bounds = Rect2i(0, 0, 46, 150)
 sky_top = Color(0.36, 0.45, 0.66, 1)
 sky_bottom = Color(0.7, 0.76, 0.86, 1)
+backdrop = "mountain"
 
 [node name="Deco" type="Node2D" parent="." unique_id=1199870921]
 z_index = -20
@@ -107,10 +111,6 @@ position = Vector2(2016, 6144)
 script = ExtResource("7_qlqed")
 item_id = "wood"
 
-[node name="Orb4" type="Area2D" parent="Entities" unique_id=1200082415]
-position = Vector2(960, 6288)
-script = ExtResource("5_q5h01")
-
 [node name="Orb5" type="Area2D" parent="Entities" unique_id=806797455]
 position = Vector2(1728, 6000)
 script = ExtResource("5_q5h01")
@@ -137,10 +137,6 @@ style = "snow"
 position = Vector2(2016, 4512)
 script = ExtResource("7_qlqed")
 item_id = "wood"
-
-[node name="Orb10" type="Area2D" parent="Entities" unique_id=1215083048]
-position = Vector2(528, 4272)
-script = ExtResource("5_q5h01")
 
 [node name="Climber" type="Area2D" parent="Entities" unique_id=193114000]
 position = Vector2(480, 3840)
@@ -191,13 +187,6 @@ position = Vector2(1440, 2784)
 script = ExtResource("12_krp5b")
 size = Vector2(288, 192)
 
-[node name="Orb21" type="Area2D" parent="Entities" unique_id=1750600644]
-position = Vector2(1920, 2904)
-script = ExtResource("5_q5h01")
-heal_amount = 25.0
-color = Color(0.6, 0.85, 1, 1)
-radius = 20.0
-
 [node name="Lift" type="AnimatableBody2D" parent="Entities" unique_id=1994530326]
 position = Vector2(1584, 2832)
 script = ExtResource("13_6myvv")
@@ -238,10 +227,6 @@ hop = true
 position = Vector2(1968, 816)
 script = ExtResource("5_q5h01")
 
-[node name="Orb29" type="Area2D" parent="Entities" unique_id=281113465]
-position = Vector2(1152, 624)
-script = ExtResource("5_q5h01")
-
 [node name="MonkSummit" type="Area2D" parent="Entities" unique_id=1373857145]
 position = Vector2(1440, 576)
 script = ExtResource("4_v84dy")
@@ -271,6 +256,42 @@ position = Vector2(1680, 288)
 script = ExtResource("12_krp5b")
 size = Vector2(144, 288)
 label_text = "The Stairway"
+
+[node name="FeatherGlide" type="Area2D" parent="Entities" unique_id=960409772]
+position = Vector2(504, 6970)
+script = ExtResource("90_feather")
+ability = "glide"
+
+[node name="FeatherDash" type="Area2D" parent="Entities" unique_id=1605168461]
+position = Vector2(1368, 2939)
+script = ExtResource("90_feather")
+ability = "dash"
+
+[node name="Checkpoint1" type="Area2D" parent="Entities" unique_id=695216790]
+position = Vector2(912, 6144)
+script = ExtResource("91_checkpoint")
+
+[node name="Checkpoint2" type="Area2D" parent="Entities" unique_id=354736443]
+position = Vector2(912, 4512)
+script = ExtResource("91_checkpoint")
+
+[node name="Checkpoint3" type="Area2D" parent="Entities" unique_id=800993363]
+position = Vector2(1440, 3552)
+script = ExtResource("91_checkpoint")
+
+[node name="Checkpoint4" type="Area2D" parent="Entities" unique_id=2000297747]
+position = Vector2(288, 2688)
+script = ExtResource("91_checkpoint")
+
+[node name="Checkpoint5" type="Area2D" parent="Entities" unique_id=592089134]
+position = Vector2(1824, 1920)
+script = ExtResource("91_checkpoint")
+
+[node name="HintWallJump" type="Area2D" parent="Entities" unique_id=1912369910]
+position = Vector2(960, 5424)
+script = ExtResource("92_hint")
+hint = "wall_jump"
+size = Vector2(384, 240)
 
 [node name="Route" type="Node2D" parent="." unique_id=1559830957]
 visible = false

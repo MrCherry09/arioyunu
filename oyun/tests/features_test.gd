@@ -1,0 +1,961 @@
+extends SceneTree
+## Yeni özellik testleri:
+##   intro    : düşen melek, ışık sütunu, bariyer, yaklaşınca otomatik karşılaşma
+##   tutorial : tuş ipuçları (alt orta kart, tik, bir kez), HintZone, yeni yetenek ipucu
+##   save     : kontrol noktasında kaydet, Continue / Load Checkpoint ile devam, bozuk kayıt, debug atlamada kayıt yok
+##   debug    : DebugTools (ışınlanma, ölümsüzlük, uçma, yetenek, level atlama, hız)
+##   style    : Squiggle + doodle tema, "Squiggly UI" ayarı
+## Çalıştırma (oyun/ klasöründen):
+##   godot --headless --path . -s res://tests/features_test.gd            (hepsi)
+##   godot --headless --path . -s res://tests/features_test.gd -- save    (sadece kayıt)
+## Hepsi geçerse çıkış kodu 0, biri bile kalırsa 1.
+
+const TILE := 48.0
+const LEVELS := [
+	"res://scenes/levels/level_1_forest.tscn",
+	"res://scenes/levels/level_2_mountain.tscn",
+	"res://scenes/levels/level_3_clouds.tscn",
+]
+const SAVE := "user://test_savegame.json"
+
+var _pass := 0
+var _fail := 0
+var _fails: Array[String] = []
+var lv: Node
+var p: Player
+var flow: Node
+var gm: Node
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(name: String, cond: bool, info: Variant = "") -> void:
+	if cond:
+		_pass += 1
+		print("  OK    ", name)
+	else:
+		_fail += 1
+		_fails.append(name)
+		print("  FAIL  ", name, "   -> ", info)
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+## Girdi cihazını kola çevir (A basılı kalmasın diye bırakılır; yoksa sonraki zıplama/onay basışları algılanmaz)
+func switch_to_pad() -> void:
+	var jp := InputEventJoypadButton.new()
+	jp.device = 0
+	jp.button_index = JOY_BUTTON_A
+	jp.pressed = true
+	Input.parse_input_event(jp)
+	await frames(3)
+	jp = jp.duplicate()
+	jp.pressed = false
+	Input.parse_input_event(jp)
+	await frames(3)
+
+
+## Girdi cihazını klavyeye döndür (basılı tuş kalmasın diye bırakılır)
+func switch_to_keyboard() -> void:
+	await key(KEY_F12)
+
+
+func release_all() -> void:
+	for a in ["move_left", "move_right", "jump", "down", "dash", "interact"]:
+		Input.action_release(a)
+
+
+func tap(action: String, n := 2) -> void:
+	Input.action_press(action)
+	await frames(n)
+	Input.action_release(action)
+	await frames(2)
+
+
+func key(code: Key, ctrl := false, shift := false) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.ctrl_pressed = ctrl
+	e.shift_pressed = shift
+	e.pressed = true
+	Input.parse_input_event(e)
+	await frames(2)
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
+	await frames(2)
+
+
+func _run() -> void:
+	flow = root.get_node("GameFlow")
+	gm = root.get_node("GameManager")
+	gm.save_path = SAVE
+	gm.delete_save()
+	var only: Array = OS.get_cmdline_user_args()
+	var all := only.is_empty()
+	if all or "intro" in only:
+		print("== Açılış: melek, ışık sütunu, bariyer, otomatik karşılaşma")
+		await _test_intro()
+	if all or "tutorial" in only:
+		print("== Eğitim ipuçları")
+		await _test_tutorial()
+	if all or "save" in only:
+		print("== Kaydet / yükle")
+		await _test_save()
+	if all or "debug" in only:
+		print("== Hata ayıklama araçları")
+		await _test_debug()
+	if all or "style" in only:
+		print("== Squiggle ve doodle tema")
+		await _test_style()
+	if all or "dialogue" in only:
+		print("== Diyalog seçenekleri")
+		await _test_dialogue()
+	if all or "abilities" in only:
+		print("== Yetenekler ekranı: kısayol, ipucu, sabit boyut")
+		await _test_abilities_ui()
+	if all or "world" in only:
+		print("== Dünya: paralaks, ağaç evleri, bulut rafları, sadeleştirme")
+		await _test_world()
+	release_all()
+	Engine.time_scale = 1.0
+	gm.delete_save()
+	print("\nSONUÇ: %d geçti, %d kaldı" % [_pass, _fail])
+	for f in _fails:
+		print("  kalan: ", f)
+	quit(0 if _fail == 0 else 1)
+
+
+# =====================================================================
+# Yardımcılar
+# =====================================================================
+
+## Level'ı temiz oturumla aç. skip_intro: Level 1 açılışını atla
+func open_level(path: String, skip_intro := true, abilities: Array = []) -> void:
+	flow.abilities = abilities.duplicate()
+	flow.tutorial_done = {}
+	flow.story = {}
+	flow.resume = {}
+	flow.saving_enabled = true
+	flow.current_level = LEVELS.find(path) + 1   # normal akıştan açılmış gibi (doğrudan çalıştırma kayıt yazmaz)
+	change_scene_to_file(path)
+	await _level_ready(path)
+	if skip_intro and lv.has_method("skip_intro"):
+		lv.skip_intro()
+	elif lv.has_method("skip_intro"):
+		# Açılış sürüyor: düşen melek belirsin
+		for i in 600:
+			if lv.get("_fallen") != null and is_instance_valid(lv.get("_fallen")):
+				break
+			await frames(1)
+	await frames(5)
+
+
+## Sahne yüklendi ve level hazır (oyuncu kilidi kalktı, açılış sahnesi bitti)
+func _level_ready(path: String) -> void:
+	for i in 900:
+		if current_scene and current_scene.scene_file_path == path and current_scene.get("player") != null:
+			break
+		await process_frame
+	lv = current_scene
+	p = lv.player
+	await frames(20)   # level _start() çalışsın (açılış sahnesi girdiyi kilitler)
+	for i in 500:
+		if not p.input_locked:
+			break
+		await frames(1)
+	await frames(5)
+
+
+func put_at(pos: Vector2) -> void:
+	for i in 60:
+		if not p.input_locked and not lv.dialogue.active:
+			break
+		await frames(1)
+	p.global_position = pos
+	p.velocity = Vector2.ZERO
+	p.reset_physics_interpolation()
+	await frames(6)
+
+
+func feet(tx: float, ty: float) -> Vector2:
+	return Vector2(tx * TILE, ty * TILE - 25.0)
+
+
+func glyphs_in(n: Node) -> Array:
+	return n.find_children("*", "Control", true, false).filter(func(c: Node) -> bool: return c is InputGlyph)
+
+
+func choose(i: int) -> void:
+	for k in i:
+		await tap("move_right")
+	await tap("interact")
+	await frames(3)
+
+
+func finish_dialogue() -> void:
+	var d: DialogueBox = lv.dialogue
+	var g := 0
+	while d.active and g < 80:
+		if d._asking() and d._opts.visible:
+			for k in d._choices.size() - 1:
+				await tap("move_right")
+		await tap("interact")
+		g += 1
+	await frames(15)
+
+
+# =====================================================================
+# Açılış
+# =====================================================================
+
+func _test_intro() -> void:
+	await open_level(LEVELS[0], false)
+	var site: Vector2 = lv.ent("CrashSite").position
+	check("açılış: düşen melek NPC'si sahnede", lv._fallen != null and is_instance_valid(lv._fallen))
+	check("açılış: ışık sütunu (god rays) var", lv._beacon != null and is_instance_valid(lv._beacon))
+	var mat: ShaderMaterial = lv._beacon._sprite.material
+	check("ışık sütunu: pixelated_god_rays gölgelendiricisi", mat != null and mat.shader.resource_path.ends_with("pixelated_god_rays.gdshader"))
+	check("ışık sütunu: gürültü dokusu bağlı", mat.get_shader_parameter("noiseTex") != null)
+	check("açılış: meleğe kadar bariyer var", p.x_max < INF and p.x_max > site.x, p.x_max)
+	await frames(10)
+	check("açılış: melek ekran dışındayken kenarda ok", lv._beacon._pointer.visible)
+	check("açılış: 'move' ipucu geldi", lv.hints.current == "move", lv.hints.current)
+
+	# Bariyer: karşılaşma devre dışıyken (ör. başka bir şey meşgul) meleğin ötesine geçilemez
+	lv._meeting = true
+	await put_at(Vector2(site.x - 3 * TILE, site.y - 25))
+	Input.action_press("move_right")
+	await frames(120)
+	Input.action_release("move_right")
+	check("bariyer: melekten çok öteye geçilemiyor", p.global_position.x <= site.x + lv.BARRIER_PAST + 2.0, p.global_position.x - site.x)
+	check("bariyer: melekten önce de durmuyor (ötesine kadar yürüdü)", p.global_position.x > site.x)
+
+	# Otomatik karşılaşma: yeterince yaklaşınca oyuncu kilitlenir, meleğe yürür, konuşma başlar
+	lv._meeting = false
+	await put_at(Vector2(site.x - 5 * TILE, site.y - 25))
+	await frames(6)
+	check("karşılaşma: yaklaşınca girdi kilitlendi", p.input_locked)
+	check("karşılaşma: 'move' ipucu geri çekildi (ya da tik çiziyor)", lv.hints.current != "move" or lv.hints.finished)
+	for i in 400:
+		if lv.dialogue.active:
+			break
+		await frames(1)
+	check("karşılaşma: konuşma kendiliğinden başladı", lv.dialogue.active)
+	check("karşılaşma: oyuncu meleğe yürüdü", absf(p.global_position.x - (site.x - 100.0)) < 30.0, p.global_position.x - site.x)
+	check("karşılaşma: melek NPC'sinin konuşması (ANGEL)", lv.dialogue._speaker == "ANGEL", lv.dialogue._speaker)
+	for i in 400:
+		if lv.dialogue.active and lv.dialogue._asking() and lv.dialogue._opts.visible:
+			break
+		await frames(1)
+		if lv.dialogue.active and not lv.dialogue._asking():
+			await tap("interact", 2)
+	await choose(2)   # "I'll help you."
+	await finish_dialogue()
+	check("karşılaşma sonrası: melek yanımızda", lv._met_angel and lv.angel.visible and lv.angel.player == p)
+	check("karşılaşma sonrası: bariyer kalktı", p.x_max == INF)
+	check("karşılaşma sonrası: oyuncu serbest", not p.input_locked)
+	check("karşılaşma sonrası: melek NPC'si kalktı", not is_instance_valid(lv._fallen) or lv._fallen.is_queued_for_deletion())
+	await frames(110)
+	check("karşılaşma sonrası: ışık sütunu söndü", not is_instance_valid(lv._beacon))
+	check("karşılaşma sonrası: otomatik kayıt", gm.has_save() and int(gm.game_data["level"]) == 1)
+
+
+# =====================================================================
+# Eğitim ipuçları
+# =====================================================================
+
+func _test_tutorial() -> void:
+	await open_level(LEVELS[0])
+	var h: TutorialHints = lv.hints
+	check("ipucu: başta yok", h.current == "")
+	var z: Node2D = lv.ent("HintJump")
+	check("ipucu bölgesi sahnede (HintJump: jump)", z != null and z.hint == "jump")
+	var on_ground := Vector2(z.size.x / 2.0, z.size.y - 25.0)
+	await put_at(z.global_position + on_ground)
+	await frames(8)
+	check("ipucu: bölgeye girince 'jump' geldi", h.current == "jump", h.current)
+	check("ipucu: kart alt ortada görünür", h._card.visible and h._card.modulate.a > 0.0)
+	var vp := lv.get_viewport().get_visible_rect().size
+	var cc := h._card.global_position + h._card.size / 2.0
+	check("ipucu: kart ekranın alt ortasında", absf(cc.x - vp.x / 2.0) < 80.0 and cc.y > vp.y * 0.65, cc)
+	var g := glyphs_in(h._card)
+	check("ipucu: klavye tuşu Space çizili", g.any(func(x: InputGlyph) -> bool: return x.kind == InputGlyph.Kind.KEY and x.text == "Space"))
+	# Tuş cihazı kola dönünce glif de değişir
+	await switch_to_pad()
+	g = glyphs_in(h._card)
+	check("ipucu: kola geçince A düğmesi çizili", g.any(func(x: InputGlyph) -> bool: return x.kind == InputGlyph.Kind.FACE and x.text == "A"))
+	await switch_to_keyboard()
+	# Zıplayınca tik çizilir ve kart kaybolur
+	await tap("jump", 3)
+	await frames(4)
+	check("ipucu: zıplayınca tamamlandı (tik)", h.finished and h.is_done("jump"), [h.finished, h._done_map()])
+	await frames(5)
+	check("ipucu: tik ilerledi", h._tick.progress > 0.0)
+	await frames(140)
+	check("ipucu: kısa süre sonra kayboldu", h.current == "" and not h._card.visible, h.current)
+	# Bir daha gösterilmez
+	await put_at(z.global_position + Vector2(-600, z.size.y - 25.0))
+	await put_at(z.global_position + on_ground)
+	await frames(8)
+	check("ipucu: yapılan ipucu bir daha gelmiyor", h.current == "", h.current)
+
+	# Yapmadan çıkarsa geri çekilir, yeniden girince tekrar gelir
+	flow.tutorial_done = {}
+	await put_at(z.global_position + Vector2(-600, z.size.y - 25.0))
+	await put_at(z.global_position + on_ground)
+	await frames(8)
+	check("ipucu: yapılmamışsa yeniden girince tekrar geldi", h.current == "jump")
+	await put_at(z.global_position + Vector2(-600, z.size.y - 25.0))
+	await frames(40)
+	check("ipucu: bölgeden çıkınca çekildi, yapılmış sayılmadı", h.current == "" and not h.is_done("jump"), h.current)
+
+	# 'move': yürüyünce tamam
+	h.request("move")
+	await frames(3)
+	check("ipucu: move istendi", h.current == "move")
+	Input.action_press("move_right")
+	await frames(60)
+	Input.action_release("move_right")
+	await frames(5)
+	check("ipucu: yürüyünce 'move' tamamlandı", h.is_done("move"))
+
+	# Kilitli yetenek için ipucu verilmez
+	await frames(150)
+	h.request("dash")
+	await frames(3)
+	check("ipucu: kilitli yetenek (dash) için gösterilmiyor", h.current != "dash", h.current)
+	p.unlock(Abilities.DASH)
+	h.request("dash")
+	await frames(3)
+	check("ipucu: açılınca dash gösteriliyor", h.current == "dash", h.current)
+	await tap("dash", 2)
+	await frames(6)
+	check("ipucu: dash yapılınca tamamlandı", h.is_done("dash"))
+
+	# Konuşma sırasında kart gizlenir; konuşma başlayınca 'interact' tamamlanır
+	await frames(150)
+	# (Dash sırasında oyuncu HintJump bölgesine girmiş olabilir: onu çek)
+	if h.current != "":
+		h.dismiss(h.current)
+		await frames(10)
+	h.request("interact")
+	await frames(3)
+	check("ipucu: interact istendi", h.current == "interact", [h.current, h.finished, h._queue])
+	lv.dialogue.play([["ANGEL", "..."]])
+	await frames(6)
+	check("ipucu: konuşma açılınca 'interact' tamamlandı", h.is_done("interact"), h._done_map())
+	check("ipucu: konuşma sırasında kart gizli", not h._card.visible or h.finished == true)
+	lv.dialogue.stop()
+
+	# Yeni tüy: kart + melek sözü, sonra kullanımı gösteren ipucu
+	flow.tutorial_done = {}
+	await open_level(LEVELS[1], true)
+	h = lv.hints
+	lv.unlock_ability("glide")
+	for i in 120:
+		if lv.unlock_popup.active:
+			break
+		await frames(1)
+	check("yeni tüy: yetenek kartı açıldı", lv.unlock_popup.active)
+	lv.unlock_popup.close()
+	await frames(4)
+	lv.dialogue.stop()
+	await frames(3)
+	h.request("glide")
+	await frames(4)
+	check("yeni tüy: 'glide' ipucu gösteriliyor", h.current == "glide", h.current)
+	p.action_used.emit("glide")
+	await frames(4)
+	check("yeni tüy: kullanınca tamamlandı", h.is_done("glide"))
+
+
+# =====================================================================
+# Kaydet / yükle
+# =====================================================================
+
+func _test_save() -> void:
+	gm.delete_save()
+	check("kayıt: başta kayıt yok", not gm.has_save() and gm.save_info().is_empty())
+	flow.start_new_game()
+	await _level_ready(LEVELS[0])
+	lv.skip_intro()
+	await frames(5)
+	check("kayıt: oyun yeni (kayıt hâlâ yok)", not gm.has_save())
+	var cps := get_nodes_checkpoints()
+	check("level'da 5 kontrol noktası (editörde yerleştirilmiş)", cps.size() == 5, cps.size())
+
+	var cp2: Node2D = lv.ent("Checkpoint2")
+	await put_at(cp2.global_position + Vector2(0, -25))
+	await frames(10)
+	check("kontrol noktası: değince fener yandı", cp2.active)
+	check("kontrol noktası: kayıt yazıldı", gm.has_save())
+	var info: Dictionary = gm.save_info()
+	check("kayıt özeti: Part 1", info.get("level") == 1 and "Part 1" in info.get("summary", ""), info)
+	check("kontrol noktası: doğma noktası oldu", p._spawn.distance_to(cp2.spawn_position()) < 2.0)
+	check("kontrol noktası: 'Checkpoint saved' bildirimi", "Checkpoint saved" in lv.hud._toasts or lv.hud._toast_label.text == "Checkpoint saved",
+			[lv.hud._toasts, lv.hud._toast_label.text])
+
+	# Durumu değiştir, bir sonraki kontrol noktasında tekrar kaydet
+	flow.story["child"] = "helped"
+	flow.unlock_ability(Abilities.DOUBLE_JUMP)
+	p.set_abilities(flow.abilities)
+	p.items["rope"] = 2
+	lv.quests.start("lamb", "The Runaway Lamb", "Catch the lamb in the meadow")
+	var orb: Node2D = lv.ent("Orb1")
+	await put_at(orb.global_position)
+	await frames(60)
+	check("ışık topu toplandı (kayda girecek)", lv._taken_orbs.has("Orb1") and lv.light_got > 0.0, lv._taken_orbs)
+	var got_light: float = lv.light_got
+	var cp3: Node2D = lv.ent("Checkpoint3")
+	await put_at(cp3.global_position + Vector2(0, -25))
+	await frames(10)
+	var d: Dictionary = gm.game_data
+	check("kayıt: kontrol noktası adı", d["checkpoint"] == "Checkpoint3", d["checkpoint"])
+	check("kayıt: yetenekler", Abilities.DOUBLE_JUMP in d["abilities"], d["abilities"])
+	check("kayıt: envanter", int(d["items"].get("rope", 0)) == 2, d["items"])
+	check("kayıt: hikâye seçimi", d["story"].get("child") == "helped", d["story"])
+	check("kayıt: quest ve toplanan top", d["level_state"]["quests"]["quests"].has("lamb") and "Orb1" in d["level_state"]["orbs"], d["level_state"])
+	check("kayıt: dosya JSON olarak okunabilir", FileAccess.file_exists(SAVE))
+
+	# Ana menü: Continue
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")
+	for i in 40:
+		await process_frame
+	var menu := current_scene
+	var cont := _button(menu, "Continue")
+	check("menü: kayıt varken Continue var", cont != null)
+	check("menü: ilk düğme Continue ve seçili", root.gui_get_focus_owner() == cont, root.gui_get_focus_owner())
+	check("menü: yeni oyun düğmesi 'New Game'", _button(menu, "New Game") != null and _button(menu, "Play") == null)
+	var saved_label := menu.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return "Saved:" in l.text)
+	check("menü: kayıt özeti gösteriliyor", not saved_label.is_empty())
+	cont.pressed.emit()
+	await _level_ready(LEVELS[0])
+	await frames(10)
+	var cp3b: Node2D = lv.ent("Checkpoint3")
+	check("devam: oyuncu kontrol noktasında", p.global_position.distance_to(cp3b.spawn_position()) < 40.0,
+			[p.global_position, cp3b.spawn_position()])
+	check("devam: yetenekler geri geldi", p.can(Abilities.DOUBLE_JUMP) and not p.can(Abilities.DASH))
+	check("devam: envanter", int(p.items.get("rope", 0)) == 2, p.items)
+	check("devam: hikâye", flow.story.get("child") == "helped", flow.story)
+	check("devam: quest geri geldi", lv.quests.has("lamb") and lv.quests.is_active("lamb"))
+	check("devam: toplanan ışık topu geri gelmedi", lv.ent("Orb1") == null or lv.ent("Orb1").is_queued_for_deletion())
+	check("devam: ışık sayacı", absf(lv.light_got - got_light) < 0.01, [lv.light_got, got_light])
+	check("devam: melek zaten yanımızda, açılış yok", lv._met_angel and lv.angel.visible and p.x_max == INF and not is_instance_valid(lv._beacon))
+	check("devam: fener yanık, öncekiler sönük", cp3b.active and not lv.ent("Checkpoint2").active)
+	check("devam: kurtarılan çocuk tacı (melekte)", lv.angel._sprite.get_node_or_null("crown") != null)
+
+	# Duraklatma menüsü: Load Checkpoint
+	var pm: Control = lv.find_children("*", "Control", true, false).filter(
+			func(n: Node) -> bool: return n.has_method("pause") and n.has_method("resume"))[0]
+	pm.pause()
+	await frames(4)
+	var lb := _button(pm, "Load Checkpoint")
+	check("pause: kayıt varken 'Load Checkpoint' görünür", lb.visible)
+	p.global_position = Vector2(8000, 700)
+	p.items["rope"] = 0
+	lb.pressed.emit()
+	await _level_ready(LEVELS[0])
+	await frames(10)
+	check("Load Checkpoint: kontrol noktasına döndü ve oyun devam ediyor", not paused and
+			p.global_position.distance_to(lv.ent("Checkpoint3").spawn_position()) < 40.0 and int(p.items.get("rope", 0)) == 2)
+
+	# Level 2 / 3 başında otomatik kayıt
+	flow.start_new_game()
+	flow.goto_level(2)
+	await _level_ready(LEVELS[1])
+	await frames(10)
+	check("L2 başında otomatik kayıt", int(gm.save_info().get("level", 0)) == 2, gm.save_info())
+	flow.goto_level(3)
+	await _level_ready(LEVELS[2])
+	await frames(10)
+	check("L3 başında otomatik kayıt", int(gm.save_info().get("level", 0)) == 3, gm.save_info())
+	# L3 kontrol noktasından devam (kuş/yavru bayrakları)
+	lv._delivered = 1
+	var c3: Node2D = lv.ent("Checkpoint2")
+	await put_at(c3.global_position + Vector2(0, -25))
+	await frames(10)
+	check("L3: kontrol noktası kaydı (bayraklar)", int(gm.game_data["level_state"]["flags"].get("delivered", 0)) == 1, gm.game_data["level_state"])
+	flow.continue_game()
+	await _level_ready(LEVELS[2])
+	await frames(10)
+	check("L3: devam: bayraklar geri geldi", lv._delivered == 1 and p.global_position.distance_to(lv.ent("Checkpoint2").spawn_position()) < 40.0)
+
+	# Hata ayıklama atlamasından sonra kayıt yazılmaz
+	gm.delete_save()
+	flow.goto_level(2, true)
+	await _level_ready(LEVELS[1])
+	await frames(10)
+	check("debug atlama: level başı kaydı yazılmadı", not gm.has_save())
+	var cp: Node2D = lv.ent("Checkpoint2")
+	await put_at(cp.global_position + Vector2(0, -25))
+	await frames(10)
+	check("debug atlama: kontrol noktası kayıt yazmadı (gerçek kayıt korunur)", not gm.has_save() and not flow.saving_enabled)
+	flow.start_new_game()
+	check("yeni oyun: kayıt yeniden açıldı", flow.saving_enabled)
+	await _level_ready(LEVELS[0])
+
+	# Bozuk kayıt: yok sayılır, oyun çökmez
+	var f := FileAccess.open(SAVE, FileAccess.WRITE)
+	f.store_string("{ this is not json")
+	f.close()
+	check("bozuk kayıt: geçersiz sayıldı", not gm.has_save() and gm.save_info().is_empty() and not gm.load_game())
+	check("bozuk kayıt: Continue çalışmıyor ama çökmüyor", flow.continue_game() == false)
+	f = FileAccess.open(SAVE, FileAccess.WRITE)
+	f.store_string('{"version": 2, "level": 9}')
+	f.close()
+	check("geçersiz level'lı kayıt: yok sayıldı", not gm.has_save())
+	gm.delete_save()
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")
+	for i in 30:
+		await process_frame
+	check("menü: kayıt yokken Continue yok, 'Play' var", _button(current_scene, "Continue") == null and _button(current_scene, "Play") != null)
+
+
+func get_nodes_checkpoints() -> Array:
+	return get_nodes_in_group("checkpoints")
+
+
+func _button(n: Node, text: String) -> Button:
+	for b: Button in n.find_children("*", "Button", true, false):
+		if b.text == text:
+			return b
+	return null
+
+
+# =====================================================================
+# Hata ayıklama araçları
+# =====================================================================
+
+func _test_debug() -> void:
+	var dt: Node = root.get_node("DebugTools")
+	await open_level(LEVELS[0])
+	check("debug: hata ayıklama sürümünde açık", dt.enabled)
+	await key(KEY_F1)
+	check("debug: F1 paneli açtı", dt._panel.visible)
+	await key(KEY_F1)
+	check("debug: F1 paneli kapattı", not dt._panel.visible)
+
+	var pts: Array = dt.route_points()
+	check("debug: rota noktaları var", pts.size() > 5, pts.size())
+	await put_at(pts[0].global_position)
+	dt._route_i = -1
+	dt.step_route(1)
+	await frames(3)
+	check("debug: sonraki rota noktasına ışınlandı (P01)", p.global_position.distance_to(pts[1].global_position) < 2.0,
+			[p.global_position, pts[1].global_position])
+	await key(KEY_PAGEDOWN)
+	check("debug: PageDown sonraki noktaya", p.global_position.distance_to(pts[2].global_position) < 2.0, p.global_position)
+	await key(KEY_PAGEUP)
+	check("debug: PageUp önceki noktaya", p.global_position.distance_to(pts[1].global_position) < 2.0)
+	dt.step_checkpoint()
+	await frames(3)
+	check("debug: kontrol noktasına ışınlandı", p.global_position.distance_to(lv.ent("Checkpoint1").global_position + Vector2(0, -25)) < 2.0 or
+			get_nodes_checkpoints().any(func(c: Node2D) -> bool: return p.global_position.distance_to(c.global_position + Vector2(0, -25)) < 2.0))
+
+	# Açılış bariyeri varken ışınlanma melek açılışını atlar (takılmaz)
+	await open_level(LEVELS[0], false)
+	check("debug: açılışta bariyer var", p.x_max < INF)
+	dt._route_i = -1
+	dt.step_route(1)
+	await frames(5)
+	check("debug: ışınlanma açılışı atladı, bariyer kalktı", p.x_max == INF and lv._met_angel and lv.angel.visible)
+
+	# Ölümsüzlük
+	await key(KEY_F3)
+	check("debug: F3 ölümsüzlük", p.god and dt._god.button_pressed and dt._badge.visible and "GOD" in dt._badge.text)
+	var before := p.global_position
+	p.die()
+	await frames(2)
+	check("debug: ölümsüzken die() etkisiz", p.global_position.distance_to(before) < 1.0)
+	p.global_position = Vector2(before.x, p.fall_limit + 100.0)
+	await frames(3)
+	check("debug: ölümsüz bile olsa haritadan düşünce başa döner", p.global_position.y < p.fall_limit)
+	await key(KEY_F3)
+	check("debug: F3 tekrar kapattı", not p.god)
+
+	# Uçma (duvarlardan geçer)
+	await key(KEY_F2)
+	check("debug: F2 uçma açık", p.noclip)
+	var ground_y: float = 18 * TILE + 100.0  # zeminin içi
+	await put_at(Vector2(p.global_position.x, ground_y))
+	var x0 := p.global_position.x
+	Input.action_press("move_right")
+	await frames(30)
+	Input.action_release("move_right")
+	check("debug: uçarken zeminin içinde ilerliyor (çarpışma yok)", p.global_position.y > 18 * TILE and p.global_position.x > x0 + 100.0,
+			p.global_position)
+	await key(KEY_F2)
+	check("debug: uçma kapandı", not p.noclip)
+
+	# Yetenekler
+	flow.abilities = []
+	p.set_abilities([])
+	await key(KEY_F4)
+	check("debug: F4 tüm yetenekler açıldı", Abilities.UNLOCKABLE.all(func(id: String) -> bool: return p.can(id))
+			and flow.abilities.size() == 4, flow.abilities)
+	dt.set_ability(Abilities.DASH, false)
+	check("debug: tek yetenek kapatıldı", not p.can(Abilities.DASH) and p.can(Abilities.GLIDE))
+	dt.set_ability(Abilities.DASH, true)
+
+	# Hikâye ve eşyalar
+	dt.set_story("child", "skipped")
+	check("debug: hikâye seçimi ayarlandı", flow.story.get("child") == "skipped")
+	dt.give("wood", 3)
+	check("debug: eşya verildi", int(p.items.get("wood", 0)) == 3)
+
+	# Hız
+	dt.set_time_scale(2.0)
+	check("debug: hız ayarı", Engine.time_scale == 2.0 and "x2.00" in dt._badge.text + dt._speed_label.text)
+	dt.set_time_scale(1.0)
+
+	# Level atlama (kayıt kapanır)
+	gm.delete_save()
+	dt.go_level(2)
+	await _level_ready(LEVELS[1])
+	check("debug: level 2'ye atlandı", lv.level_index == 2)
+	check("debug: atlama sonrası kayıt kapalı", not flow.saving_enabled and not gm.has_save())
+	dt.restart_level()
+	await _level_ready(LEVELS[1])
+	check("debug: level yeniden başlatıldı", lv.level_index == 2)
+	lv.finished = false
+	dt.finish_level()
+	await frames(5)
+	check("debug: level bitirildi (cutscene'e geçiş)", current_scene.scene_file_path == flow.CUTSCENE_SCENE, current_scene.scene_file_path)
+	flow.start_new_game()
+	await _level_ready(LEVELS[0])
+
+	# Yayın sürümünde kapalı, Ctrl+Shift+F1 ile açılır
+	dt.enabled = false
+	await key(KEY_F1)
+	check("debug: kapalıyken F1 işlemez", not dt._panel.visible)
+	await key(KEY_F1, true, true)
+	check("debug: Ctrl+Shift+F1 yeniden açtı", dt.enabled)
+
+
+# =====================================================================
+# Squiggle + doodle tema
+# =====================================================================
+
+func _test_style() -> void:
+	var settings: Node = root.get_node("SettingsManager")
+	var theme := ThemeDB.get_project_theme()
+	check("tema: proje teması el yazısı yazı tipi", theme != null and theme.default_font != null
+			and theme.default_font.resource_path.ends_with("PatrickHand-Regular.ttf"))
+	check("tema: düğme stili DoodleBox", theme.get_stylebox("normal", "Button") is DoodleBox)
+	check("tema: panel stili DoodleBox", theme.get_stylebox("panel", "PanelContainer") is DoodleBox)
+	check("tema: yazı tipi lisansı projede", FileAccess.file_exists("res://assets/fonts/PatrickHand-OFL.txt"))
+	check("gölgelendirici dosyaları projede", ResourceLoader.exists("res://assets/shaders/ui_squiggle.gdshader")
+			and ResourceLoader.exists("res://assets/shaders/pixelated_god_rays.gdshader"))
+
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")
+	for i in 30:
+		await process_frame
+	var groups := current_scene.find_children("*", "CanvasGroup", true, false)
+	check("ana menü: arayüz bir Squiggle grubunun içinde", groups.size() >= 1)
+	var gmat: ShaderMaterial = groups[0].material
+	check("squiggle: ui_squiggle gölgelendiricisi ve gürültü dokusu", gmat != null and gmat.shader.resource_path.ends_with("ui_squiggle.gdshader")
+			and gmat.get_shader_parameter("noise") != null)
+	check("squiggle: açıkken titreşim gücü > 0", float(gmat.get_shader_parameter("strength")) > 0.0)
+	var host: Control = groups[0].get_child(0)
+	check("squiggle: ev sahibi Control görünür alanı kaplıyor", host.size.is_equal_approx(current_scene.get_viewport().get_visible_rect().size), host.size)
+	var focus := root.gui_get_focus_owner()
+	check("squiggle: gruba rağmen odak ve klavye gezinmesi çalışıyor", focus is Button)
+	settings.set_setting("ui_wobble", false)
+	check("ayar: Squiggly UI kapalı -> strength 0", float(gmat.get_shader_parameter("strength")) == 0.0 and not Squiggle.enabled)
+	settings.set_setting("ui_wobble", true)
+	check("ayar: Squiggly UI açık -> strength geri", float(gmat.get_shader_parameter("strength")) > 0.0 and Squiggle.enabled)
+
+	await open_level(LEVELS[0])
+	check("level: HUD, diyalog ve ipuçları Squiggle grubunda", lv.hud.find_children("*", "CanvasGroup", true, false).size() == 1
+			and lv.dialogue.find_children("*", "CanvasGroup", true, false).size() == 1
+			and lv.hints.find_children("*", "CanvasGroup", true, false).size() == 1)
+	var pm: Control = lv.find_children("*", "Control", true, false).filter(
+			func(n: Node) -> bool: return n.has_method("pause") and n.has_method("resume"))[0]
+	check("level: duraklatma menüsü Squiggle grubunda", pm.find_children("*", "CanvasGroup", true, false).size() == 1)
+	check("level: alt ortada tuş ipucu çubuğu YOK (HUD'da eski çubuk kalkmış)", lv.hud.get("_hints") == null)
+
+	# Doodle çizim yardımcıları
+	var box := Doodle.box_points(Rect2(0, 0, 200, 80), 12.0, 2.0, 5)
+	var box2 := Doodle.box_points(Rect2(0, 0, 200, 80), 12.0, 2.0, 5)
+	check("doodle: aynı tohum aynı şekil", box == box2 and box.size() > 20)
+	check("doodle: farklı tohum farklı şekil", Doodle.box_points(Rect2(0, 0, 200, 80), 12.0, 2.0, 6) != box)
+	var ring := Doodle.circle_poly(Vector2.ZERO, Vector2.ONE * 30.0, 1.0, 3, 20)
+	check("doodle: dolgu halkası kapalı ve tekrarsız", ring.size() == 20 and not ring[0].is_equal_approx(ring[ring.size() - 1]))
+	check("doodle: tik çizgisi", Doodle.tick_points(Vector2.ZERO, 20.0).size() > 6)
+
+	# Yetenek ekranı: tüy yeteneklerinin kilidi ve hareket diyagramı
+	var am := AbilitiesMenu.new()
+	root.add_child(am)
+	await frames(6)
+	check("yetenekler: 11 düğüm (4 tüy + 7 temel)", am.find_children("Node_*", "Control", true, false).size() == 11)
+	for id in ["jump", "double_jump", "glide", "dash", "updraft", "wall_jump", "slide", "pound", "drop", "interact", "move"]:
+		var sp := MoveDiagram.spec(id)
+		check("hareket diyagramı: %s yolu ve tuş anı var" % id, sp["path"].size() >= 2 and not sp["marks"].is_empty(), sp)
+	am.queue_free()
+
+
+# =====================================================================
+# Diyalog seçenekleri
+# =====================================================================
+
+func _wait_options(d: DialogueBox) -> void:
+	for i in 300:
+		if d._asking() and d._opts.visible:
+			return
+		await frames(1)
+		if d.active and not d._asking() or (d._asking() and not d._opts.visible and i % 20 == 19):
+			await tap("interact", 2)
+
+
+func _test_dialogue() -> void:
+	await open_level(LEVELS[0])
+	var d: DialogueBox = lv.dialogue
+	var picked := [-1]
+	var opts6 := ["The forest road", "The old well", "Back to the village", "Up the mountain", "Over the river", "Nowhere in particular"]
+	d.ask("ANGEL", "Which way, mortal?", opts6, func(i: int) -> void: picked[0] = i)
+	await _wait_options(d)
+	check("6 seçenek: seçenek paneli açıldı", d._opt_panel.visible and d._opts.get_child_count() == 6, d._opts.get_child_count())
+	check("6 seçenek: iki sütun (3 satır), balonu taşmıyor", d._opts.columns == 2)
+	var vp := lv.get_viewport().get_visible_rect()
+	await frames(3)
+	var r := Rect2(d._opt_panel.global_position, d._opt_panel.size)
+	check("seçenek paneli ekrana sığıyor", vp.grow(1.0).encloses(r), [r, vp])
+	var bubble := Rect2(d._panel.global_position, d._panel.size)
+	check("seçenek paneli konuşma balonunun dışında ve altında", r.position.y >= bubble.end.y, [r, bubble])
+	check("seçenekler panelin içinde (hiçbiri dışarı taşmıyor)", d._opts.get_children().all(func(c: Control) -> bool: return r.grow(1.0).encloses(Rect2(c.global_position, c.size))))
+	var row0: Control = d._opts.get_child(0).get_child(0)
+	var row1: Control = d._opts.get_child(1).get_child(0)
+	check("seçili satırda ok var, diğerlerinde yok", row0.get_child(0).modulate.a == 1.0 and row1.get_child(0).modulate.a == 0.0)
+	await tap("move_right")
+	check("sağ: bir sonraki seçenek", d._sel == 1, d._sel)
+	await tap("down")
+	check("aşağı: bir alt satır (iki sütunda +2)", d._sel == 3, d._sel)
+	await tap("ui_up")
+	check("yukarı: bir üst satır", d._sel == 1, d._sel)
+	await tap("ui_up")
+	check("ilk satırdan yukarı: aynı sütunun son satırı", d._sel == 5, d._sel)
+	await tap("move_left")
+	check("sol: bir önceki", d._sel == 4, d._sel)
+	# Zıplama (W / yukarı ok / boşluk) artık seçenek seçerken gezinme/ onay karışmasın: jump onaylamaz
+	var before := d._sel
+	await tap("jump")
+	check("zıplama tuşu seçeneği onaylamıyor", d.active and picked[0] == -1 and d._sel == before)
+	await tap("ui_accept")
+	await frames(5)
+	check("onay tuşu (Boşluk/Enter/A) seçti", picked[0] == 4, picked[0])
+	check("seçimden sonra panel kapandı", not d._opt_panel.visible and not d._opts.visible)
+	await frames(30)
+
+	# Üç seçenek: tek sütun
+	picked[0] = -1
+	d.ask("ANGEL", "Pick one.", ["Yes", "No", "Maybe so"], func(i: int) -> void: picked[0] = i)
+	await _wait_options(d)
+	check("3 seçenek: tek sütun", d._opts.columns == 1 and d._opts.get_child_count() == 3)
+	await tap("down")
+	check("tek sütunda aşağı: bir sonraki", d._sel == 1)
+	# Fare: üstüne gelince seç, tıklayınca onayla
+	d._hover_option(2)
+	check("fare üstüne gelince seçildi", d._sel == 2)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	d._option_input(click, 0)
+	await frames(5)
+	check("fare tıklaması seçti", picked[0] == 0, picked[0])
+	await frames(30)
+
+	# İki seçenek (mevcut sohbetler): çalışıyor ve geriye uyumlu (sağ/sol)
+	picked[0] = -1
+	d.ask("ANGEL", "Two?", ["A", "B"], func(i: int) -> void: picked[0] = i)
+	await _wait_options(d)
+	await tap("move_right")
+	await tap("interact")
+	await frames(5)
+	check("2 seçenek: sağ + etkileşim", picked[0] == 1, picked[0])
+	await frames(30)
+
+
+# =====================================================================
+# Yetenekler ekranı: kısayol, ipucu, sabit boyut
+# =====================================================================
+
+func _pause_menu() -> Control:
+	return lv.find_children("*", "Control", true, false).filter(
+			func(n: Node) -> bool: return n.has_method("pause") and n.has_method("resume"))[0]
+
+
+func _test_abilities_ui() -> void:
+	await open_level(LEVELS[0], true, [Abilities.DOUBLE_JUMP])
+	var pm := _pause_menu()
+	check("kısayol eylemi tanımlı: Tab ve kolda Back", InputMap.has_action("abilities")
+			and InputMap.action_get_events("abilities").any(func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_TAB)
+			and InputMap.action_get_events("abilities").any(func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_BACK))
+	await key(KEY_TAB)
+	check("Tab: oyundan doğrudan yetenekler ekranı açıldı", pm.visible and paused and pm.find_children("*", "Control", true, false).any(func(n: Node) -> bool: return n is AbilitiesMenu and not n.is_queued_for_deletion()))
+	var am: AbilitiesMenu = pm.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n is AbilitiesMenu)[0]
+	check("yetenekler ekranı kapatma tuşlarını söylüyor (Tab / Esc)", glyphs_in(am._hint_row).any(func(g: InputGlyph) -> bool: return g.text == "Tab") and
+			glyphs_in(am._hint_row).any(func(g: InputGlyph) -> bool: return g.text == "Esc"))
+	# Sabit boyut: hangi yetenek seçilirse seçilsin sayfa aynı boyutta
+	var sizes := {}
+	var page: Control = am.find_child("Node_jump", true, false).get_parent().get_parent().get_parent()
+	for id in ["double_jump", "glide", "dash", "updraft", "wall_jump", "slide", "pound", "drop", "move", "interact", "jump"]:
+		am.find_child("Node_" + id, true, false).grab_focus()
+		await frames(3)
+		sizes[page.size] = true
+	check("yetenekler sayfası her hareket için aynı boyutta", sizes.size() == 1 and sizes.keys()[0] == Vector2(1080, 560), sizes.keys())
+	var vp := lv.get_viewport().get_visible_rect().size
+	check("yetenekler sayfası ekrana sığıyor", page.size.x <= vp.x and page.size.y <= vp.y, [page.size, vp])
+	var diag: MoveDiagram = am.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n is MoveDiagram)[0]
+	check("hareket diyagramı çerçeveyi taşırmıyor (kırpılıyor)", diag.clip_contents)
+	await key(KEY_TAB)
+	check("Tab tekrar: kapandı ve oyun devam ediyor", not pm.visible and not paused)
+
+	# Konuşma sırasında kısayol açmaz
+	lv.dialogue.play([["ANGEL", "..."]])
+	await frames(4)
+	await key(KEY_TAB)
+	check("konuşma sürerken Tab yetenekler ekranını açmıyor", not pm.visible)
+	lv.dialogue.stop()
+	await frames(20)
+
+	# Duraklatma menüsü düğmesinde tuş glifi
+	pm.pause()
+	await frames(4)
+	var ab_btn := _button(pm, "Abilities & Skills")
+	var glyph := glyphs_in(ab_btn)
+	check("pause: 'Abilities & Skills' düğmesinde klavye tuşu (Tab)", glyph.size() == 1 and glyph[0].text == "Tab", glyph.map(func(g: InputGlyph) -> String: return g.text))
+	await switch_to_pad()
+	glyph = glyphs_in(ab_btn)
+	check("pause: kola geçince düğmedeki tuş Back", glyph.size() == 1 and glyph[0].text == "Back", glyph.map(func(g: InputGlyph) -> String: return g.text))
+	await switch_to_keyboard()
+	pm.resume()
+	await frames(5)
+
+	# Yeni tüy: kartta kısayol, sonra ipucu
+	var h: TutorialHints = lv.hints
+	lv.unlock_ability(Abilities.GLIDE)
+	for i in 120:
+		if lv.unlock_popup.active:
+			break
+		await frames(1)
+	var pg := glyphs_in(lv.unlock_popup)
+	check("yeni yetenek kartı: yetenekler ekranı kısayolunu söylüyor", pg.any(func(g: InputGlyph) -> bool: return g.text == "Tab"), pg.map(func(g: InputGlyph) -> String: return g.text))
+	lv.unlock_popup.close()
+	await frames(4)
+	await finish_dialogue()   # meleğin sözü (gerçekte oyuncu ilerletir); bitince ipuçları istenir
+	await frames(5)
+	check("yeni yetenek: önce kendi ipucu (glide), sırada 'abilities'", h.current == "glide" and "abilities" in h._queue, [h.current, h._queue])
+	p.action_used.emit("glide")
+	await frames(120)
+	check("glide bitince 'abilities' kısayol ipucu geldi", h.current == "abilities", h.current)
+	check("kısayol ipucunda Tab görünüyor", glyphs_in(h._card).any(func(g: InputGlyph) -> bool: return g.text == "Tab"))
+	await key(KEY_TAB)
+	check("yetenekler ekranı açılınca kısayol ipucu tamamlandı", h.is_done("abilities"))
+	await key(KEY_TAB)
+
+
+# =====================================================================
+# Dünya: paralaks, ağaç evleri, bulut rafları, sadeleştirme
+# =====================================================================
+
+func _test_world() -> void:
+	var counts := {}
+	for i in LEVELS.size():
+		await open_level(LEVELS[i], true, Abilities.at_level_start(i + 1))
+		var bd: ParallaxBackdrop = null
+		for c in lv.get_children():
+			if c is ParallaxBackdrop:
+				bd = c
+		check("L%d: paralaks manzarası var (%s)" % [i + 1, lv.backdrop], bd != null and lv.backdrop != "none")
+		await frames(10)
+		check("L%d: en az 4 katman" % [i + 1], bd._layers.size() >= 4, bd._layers.size())
+		check("L%d: gölge/çarpışma yok (sadece görsel)" % [i + 1], bd.find_children("*", "CollisionObject2D", true, false).is_empty())
+		# Kamera gidince uzak katmanlar yakınlardan yavaş kayar
+		var cam_x0: float = lv.cam.get_screen_center_position().x
+		var pos0: Array = bd._layers.map(func(l: Dictionary) -> float: return (l["node"] as Node2D).position.x)
+		p.global_position += Vector2(900, 0) if i != 1 else Vector2(0, 0)
+		if i == 1:
+			p.global_position += Vector2(0, -900)
+		p.reset_physics_interpolation()
+		await frames(40)
+		lv.cam.reset_smoothing()
+		await frames(10)
+		if i != 1:
+			# Ekranda görünen kayma = kamera - katmanın dünya kayması: uzak katman az, yakın katman çok kayar
+			var apparent: Array = []
+			var cam_dx: float = absf(lv.cam.get_screen_center_position().x - cam_x0)
+			for k in bd._layers.size():
+				apparent.append(cam_dx - absf((bd._layers[k]["node"] as Node2D).position.x - pos0[k]))
+			check("L%d: uzak katmanlar yakınlardan yavaş kayıyor" % [i + 1], cam_dx > 100.0 and apparent[0] < apparent[bd._layers.size() - 1]
+					and apparent.all(func(m: float) -> bool: return m > -2.0 and m <= cam_dx + 2.0), [cam_dx, apparent])
+		var cps := get_nodes_checkpoints().size()
+		var orbs := lv.find_children("*", "Area2D", true, false).filter(func(n: Node) -> bool: return n.is_in_group("light_orbs") or n.has_method("_fly_step")).size()
+		counts[i + 1] = [cps, orbs]
+		check("L%d: 5 kontrol noktası" % [i + 1], cps == 5, cps)
+	check("sadeleştirme: Level 1'de ışık topu sayısı azaldı (<= 10)", counts[1][1] <= 10, counts)
+	check("sadeleştirme: Level 2'de ışık topu sayısı azaldı (<= 8)", counts[2][1] <= 8, counts)
+
+	# Level 1: ağaç evleri (plank basamaklar -> güverte -> top)
+	await open_level(LEVELS[0])
+	var oneway: TileMapLayer = lv.get_node("OneWay")
+	var houses := lv.find_children("OrbTop*", "Area2D", true, false)
+	check("L1: ağaç evi topları var (en az 3)", houses.size() >= 3, houses.size())
+	for orb: Node2D in houses:
+		var tx := int(orb.position.x / TILE)
+		var ty := int(orb.position.y / TILE)
+		# topun altında güverte (aynı sütunda, hemen altında plank)
+		var deck := false
+		for dy in range(0, 3):
+			if oneway.get_cell_source_id(Vector2i(tx, ty + dy)) != -1:
+				deck = true
+		check("%s: topun altında güverte" % orb.name, deck)
+		# basamaklar: güverteden aşağı en fazla 2 satır arayla 16. satıra iniyor (tek zıplama 2.8 tile)
+		var rows := {}
+		for c in oneway.get_used_cells():
+			if c.x >= tx - 9 and c.x <= tx + 3 and c.y >= 12 and c.y <= 16:
+				rows[c.y] = true
+		check("%s: 16 / 14 / 12. satırlarda basamak planklar" % orb.name, rows.has(16) and rows.has(14) and rows.has(12), rows.keys())
+	# Fizik: ilk basamağa gerçekten çıkılabiliyor
+	var first: Node2D = houses[houses.size() - 1]
+	var ftx := int(first.position.x / TILE)
+	var step_x := 9999
+	for c in oneway.get_used_cells():
+		if c.y == 16 and c.x >= ftx - 10 and c.x <= ftx:
+			step_x = mini(step_x, c.x)
+	await put_at(Vector2(step_x * TILE + TILE / 2.0, 18 * TILE - 25))
+	Input.action_press("jump")
+	await frames(14)
+	Input.action_release("jump")
+	await frames(40)
+	check("L1: yerden 16. satırdaki ilk basamağa zıplanıyor (ayakta, plank üstünde)", p.is_on_floor() and p.global_position.y < 17 * TILE, p.global_position / TILE)
+
+	# Level 3: alt bulut rafları (yeni yürünebilir katman)
+	await open_level(LEVELS[2], true, Abilities.at_level_start(3))
+	var shelf_orbs := lv.find_children("OrbShelf*", "Area2D", true, false)
+	check("L3: 4 bulut rafı (her birinde top)", shelf_orbs.size() == 4, shelf_orbs.size())
+	var ground: TileMapLayer = lv.get_node("Ground")
+	var o0: Node2D = shelf_orbs[0]
+	var sx := int(o0.position.x / TILE)
+	check("L3: raf katı zemin (30-31. satır)", ground.get_cell_source_id(Vector2i(sx, 30)) != -1 and ground.get_cell_source_id(Vector2i(sx, 31)) != -1)
+	await put_at(Vector2(sx * TILE, 27 * TILE))
+	await frames(60)
+	check("L3: rafın üstüne düşen oyuncu ayakta duruyor (ölmedi, alt tabaka)", p.is_on_floor() and absf(p.global_position.y - (30 * TILE - 25)) < 6.0, p.global_position / TILE)
+	var back: TileMapLayer = lv.get_node("Background")
+	check("L3: arka planda cennet sütunları (çarpışmasız)", back.get_used_cells().size() > 60 and not back.collision_enabled, back.get_used_cells().size())
+
+	# Kesme sahnesi: merdiven basamak basamak (uçmuyorlar)
+	flow.story = {}
+	flow.play_cutscene("mountain_to_clouds", 3)
+	await frames(120)
+	var cut := current_scene
+	check("cutscene: ışık merdiveni kurulu (9 basamak)", cut.find_children("*", "ColorRect", true, false).filter(func(c: ColorRect) -> bool: return c.size == Vector2(58, 10)).size() == 9)
+	check("cutscene: basamak zıplama yardımcısı var", cut.has_method("_hop"))
+	flow.start_new_game()
+	await _level_ready(LEVELS[0])

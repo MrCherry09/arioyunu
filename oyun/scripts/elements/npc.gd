@@ -1,3 +1,4 @@
+@tool
 extends Area2D
 ## Konuşulabilen NPC. Yanındayken etkileşim tuşu (F / kolda Y) ile konuşma başlar.
 ## Konuşma bir diyalog ağacıdır (bkz. DialogueBox.run). Ağaç seçenekli olabilir:
@@ -7,10 +8,16 @@ extends Area2D
 
 signal action(npc: Node, action_name: String)
 
-@export var npc_id := ""
+@export var npc_id := "":
+	set(v):
+		npc_id = v
+		queue_redraw()
 @export var hop := false      ## Kuş gibi ara sıra zıplasın mı
 @export var shiver := false   ## Üşüyen gibi titresin mi
-@export var look := ""        ## Görünüm kimliği (boşsa npc_id); bkz. PixelArt.look()
+@export var look := "":  ## Görünüm kimliği (boşsa npc_id); bkz. PixelArt.look()
+	set(v):
+		look = v
+		queue_redraw()
 
 var tree: Dictionary = {}
 var tree_provider: Callable   ## func(npc) -> Dictionary
@@ -26,6 +33,8 @@ var _talked := false
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("story_npcs")
 	collision_layer = 0
 	# Sahneye konan NPC'ler (leveller) görünümlerini kimliklerinden bulur
@@ -92,6 +101,13 @@ func _process(delta: float) -> void:
 func talk(box: DialogueBox) -> void:
 	var t: Dictionary = tree_provider.call(self) if tree_provider.is_valid() else tree
 	box.run(t, "start", func(a: String) -> void: action.emit(self, a))
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var h := EditorPreview.look(self, look if look != "" else npc_id)
+	EditorPreview.text(self, Vector2(-36, -h - 8), "%s (%s)" % [name, npc_id], Color(1.0, 0.9, 0.55))
 
 
 func reset() -> void:

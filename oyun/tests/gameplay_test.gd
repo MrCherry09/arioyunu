@@ -117,6 +117,8 @@ func _run() -> void:
 
 	print("== Mekanikler")
 	await _mechanics()
+	print("== Yetenek kilitleri (tüyler)")
+	await _ability_locks()
 	print("== Bulmacalar")
 	await _puzzles()
 	print("== Hikâye ve sonlar")
@@ -127,6 +129,71 @@ func _run() -> void:
 		print("  kalan: ", f)
 	_release_all()
 	quit(0 if _fail == 0 else 1)
+
+
+# =====================================================================
+# Yetenek kilitleri: kilitli yetenek gerçekten çalışmıyor, açılınca çalışıyor
+# =====================================================================
+
+func _ability_locks() -> void:
+	await room("Walk & Jump")
+	check("test odalarında tüm tüy yetenekleri açık",
+			Abilities.UNLOCKABLE.all(func(id: String) -> bool: return p.can(id)))
+	p.set_abilities([])
+	await frames(20)
+	# Çift zıplama kilitli: havada ikinci basış bir şey yapmaz
+	Input.action_press("jump")
+	await frames(14)
+	Input.action_release("jump")
+	await frames(1)
+	Input.action_press("jump")
+	await frames(2)
+	check("çift zıplama kilitli: havada zıplanmıyor", p.velocity.y > -300.0, p.velocity)
+	# Süzülme kilitli: zıplama basılı tutulsa da hızla düşer
+	await frames(30)
+	check("süzülme kilitli: basılı tutunca da hızlı düşüyor", p.velocity.y > p.glide_fall_speed + 60.0, p.velocity)
+	Input.action_release("jump")
+	await frames(60)
+	# Dash kilitli
+	await tap("dash")
+	check("dash kilitli: atılma yok", absf(p.velocity.x) < 100.0, p.velocity)
+	await frames(30)
+	# Açılınca çalışıyor
+	p.unlock(Abilities.DASH)
+	await tap("dash")
+	check("dash açılınca atılıyor", absf(p.velocity.x) > 300.0, p.velocity)
+	await frames(40)
+	p.unlock(Abilities.DOUBLE_JUMP)
+	Input.action_press("jump")
+	await frames(14)
+	Input.action_release("jump")
+	await frames(1)
+	Input.action_press("jump")
+	await frames(2)
+	check("çift zıplama açılınca havada zıplıyor", p.velocity.y < -300.0, p.velocity)
+	Input.action_release("jump")
+	await frames(60)
+
+	# Yukarı akım: süzülme açık ama Updraft kilitliyken akımda yükselmez (çift zıplama kapalı:
+	# havada basılan zıplama yükselişi o vermesin)
+	# put() sonrası kısa bir süre "coyote" zıplaması hâlâ mümkün: önce düşmeye başlasın
+	p.set_abilities([Abilities.GLIDE, Abilities.DASH])
+	await room("Wind & Updrafts")
+	await put(600, 400)
+	await frames(12)
+	Input.action_press("jump")
+	await frames(90)
+	check("Updraft kilitli: akımda süzülürken yükselmiyor", lp().y > 400.0, lp())
+	_release_all()
+	p.unlock(Abilities.UPDRAFT)
+	await put(600, 400)
+	await frames(12)
+	Input.action_press("jump")
+	await frames(120)
+	check("Updraft açılınca akımda süzülerek yükseliyor", lp().y < 300.0, lp())
+	_release_all()
+	p.set_abilities(Abilities.UNLOCKABLE)
+	await frames(30)
 
 
 # =====================================================================

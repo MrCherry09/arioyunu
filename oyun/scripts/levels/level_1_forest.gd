@@ -1,3 +1,4 @@
+@tool
 extends Level
 ## LEVEL 1 - ORMAN. Melek gökten düşer, oyuncu onunla tanışır ve dağa doğru yola çıkar.
 ##
@@ -112,6 +113,12 @@ var _stones_read := {}
 var _lamb_done := false
 var _bridge_crossed := false
 var _met_angel := false
+var _fallen: Node2D           ## Düşen melek (konuşulacak NPC)
+var _beacon: AngelBeacon      ## Meleğin yerini gösteren ışık sütunu
+var _meeting := false         ## Melekle otomatik karşılaşma sürüyor
+var _intro_skipped := false
+const MEET_DISTANCE := 6 * TILE   ## Meleğe bu kadar yaklaşınca karşılaşma kendiliğinden başlar
+const BARRIER_PAST := 150.0       ## Melekle tanışana kadar meleğin bu kadar ötesine geçilemez
 var _river_hint := false
 
 
@@ -144,9 +151,44 @@ func _setup() -> void:
 func _start() -> void:
 	player.input_locked = true
 	await _intro_fall()
+	if _intro_skipped or not is_inside_tree():
+		return
 	player.input_locked = false
 	hud.show_title(level_title, level_subtitle)
 	quests.start("main", "The Fallen Light", "Something fell from the sky. Go and see.")
+	hints.request("move")
+
+
+## Açılışı atla: melek zaten yanımızda (hata ayıklama, testler, kayıttan devam)
+func skip_intro() -> void:
+	_intro_skipped = true
+	hints.dismiss("move")
+	if _fallen and is_instance_valid(_fallen):
+		_fallen.queue_free()
+	_met_angel = true
+	_meeting = false
+	player.x_max = INF
+	set_angel_following(true)
+	if _beacon and is_instance_valid(_beacon):
+		_beacon.queue_free()
+	if player.input_locked and not DialogueBox.ui_busy(get_tree()):
+		player.input_locked = false
+
+
+## Melek yeterince yaklaşınca kendiliğinden: oyuncu ona yürür ve konuşma başlar (sahne gibi)
+func _auto_meet() -> void:
+	_meeting = true
+	hints.dismiss("move")
+	player.input_locked = true
+	if _beacon:
+		_beacon.hide_pointer()
+	await player.walk_to(_fallen.position.x - 100.0)
+	if _intro_skipped or not is_instance_valid(_fallen):
+		return
+	await get_tree().create_timer(0.45).timeout
+	if _intro_skipped or not is_instance_valid(_fallen):
+		return
+	_fallen.talk(dialogue)
 
 
 ## Açılış: gökten bir ışık düşer
@@ -162,6 +204,9 @@ func _intro_fall() -> void:
 	var tw := create_tween()
 	tw.tween_property(star, "position", site, 1.1).set_ease(Tween.EASE_IN)
 	await tw.finished
+	if _intro_skipped or not is_inside_tree():
+		star.queue_free()
+		return
 	_shake(10.0)
 	var flash := ColorRect.new()
 	flash.color = Color(1, 1, 1, 0.9)
@@ -183,6 +228,12 @@ func _intro_fall() -> void:
 	get_node("Entities").add_child(fallen)
 	fallen.tree_provider = _tree_for
 	fallen.action.connect(_on_action)
+	# Işık sütunu meleğin yerini gösterir; melekle tanışana kadar ötesine geçilemez
+	_fallen = fallen
+	_beacon = AngelBeacon.new()
+	_beacon.position = site
+	add_child(_beacon)
+	player.x_max = site.x + BARRIER_PAST
 	await get_tree().create_timer(0.6).timeout
 
 
@@ -285,9 +336,14 @@ func _on_action(npc: Node, a: String) -> void:
 	match a:
 		"joined":
 			_met_angel = true
+			_meeting = false
+			player.x_max = INF
+			if _beacon:
+				_beacon.fade_out()
 			npc.queue_free()
 			set_angel_following(true)
 			quests.set_objective("main", "Head east through the forest, toward the mountain")
+			_autosave()
 		"accept":   # çocuk: yardım
 			_set_child("accepted")
 			quests.start("child", "The Child in the Well", "")
@@ -339,6 +395,8 @@ func _on_child_rescued(npc: Node) -> void:
 func _process(_delta: float) -> void:
 	if player == null:
 		return
+	if _fallen and not _met_angel and not _meeting and not finished and not player.input_locked             and absf(player.global_position.x - _fallen.global_position.x) < MEET_DISTANCE:
+		_auto_meet()
 	_update_child_objective()
 	# Köprüyü geçince
 	if not _bridge_crossed and player.global_position.x > 175 * TILE:
@@ -431,6 +489,36 @@ func _on_exit_reached() -> void:
 		await say([["???", "(Something is still glowing back at the clearing. Better go and see.)"]])
 		return
 	complete()
+
+
+func _get_flags() -> Dictionary:
+	return {"met_angel": _met_angel, "stones": _stones_read.keys(), "lamb_done": _lamb_done,
+			"bridge_crossed": _bridge_crossed, "river_hint": _river_hint}
+
+
+func _set_flags(f: Dictionary) -> void:
+	_met_angel = bool(f.get("met_angel", false))
+	_stones_read.clear()
+	for k: String in f.get("stones", []):
+		_stones_read[k] = true
+	_lamb_done = bool(f.get("lamb_done", false))
+	_bridge_crossed = bool(f.get("bridge_crossed", false))
+	_river_hint = bool(f.get("river_hint", false))
+
+
+func _after_load() -> void:
+	if _met_angel:
+		skip_intro()  # melek zaten yanımızda: açılış sahnesi yok
+	var st: String = story().get("child", "")
+	ent("Child").state = st
+	if st == "helped":
+		var c: Node2D = ent("Child")
+		c.position = ent("Well").position + Vector2(70, 0)
+		c.z_index = 0
+	_update_exit_npcs()
+	if _lamb_done:
+		var pen: Node2D = ent("Pen")
+		ent("Lamb").stay_at(pen.position + Vector2(pen.size.x / 2.0, pen.size.y))
 
 
 func _before_complete() -> void:

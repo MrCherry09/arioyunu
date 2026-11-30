@@ -23,6 +23,7 @@ var _vsync_check: CheckBox
 var _res_scale_slider: HSlider
 var _res_scale_label: Label
 var _screenshake_check: CheckBox
+var _wobble_check: CheckBox
 
 
 func _ready() -> void:
@@ -49,6 +50,13 @@ func _ready() -> void:
 	var sm := _get_settings()
 	if sm != null and sm.has_signal("settings_changed"):
 		sm.settings_changed.connect(_sync_from_settings)
+
+
+## B / Esc: geri
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		back_pressed.emit()
+		get_viewport().set_input_as_handled()
 
 
 ## SettingsManager düğümüne güvenli erişim (autoload yoksa bile çökmez).
@@ -78,7 +86,7 @@ func _build_ui() -> void:
 	overlay.offset_bottom = 0.0
 	overlay.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	overlay.grow_vertical = Control.GROW_DIRECTION_BOTH
-	overlay.color = Color(0.0, 0.0, 0.0, 0.75)
+	overlay.color = Color(Doodle.NIGHT_TOP, 0.82)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(overlay)
 
@@ -98,18 +106,8 @@ func _build_ui() -> void:
 
 	# Ana panel kutusu
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520, 0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.11, 0.15, 0.98)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
-	style.content_margin_left = 32.0
-	style.content_margin_right = 32.0
-	style.content_margin_top = 24.0
-	style.content_margin_bottom = 24.0
-	panel.add_theme_stylebox_override("panel", style)
+	panel.custom_minimum_size = Vector2(600, 0)
+	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.PAPER, 30.0, Vector2(7, 8)))
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -160,6 +158,9 @@ func _build_ui() -> void:
 	_screenshake_check = _add_check(vbox, "Screen Shake")
 	_screenshake_check.toggled.connect(func(on: bool) -> void:
 		_get_settings().set_setting("screenshake", on))
+	_wobble_check = _add_check(vbox, "Squiggly UI")
+	_wobble_check.toggled.connect(func(on: bool) -> void:
+		_get_settings().set_setting("ui_wobble", on))
 
 	# ── Alt Düğmeler ──
 	vbox.add_child(_spacer(14))
@@ -198,26 +199,26 @@ func _sync_from_settings() -> void:
 	_res_scale_slider.set_value_no_signal(scale_val)
 	_res_scale_label.text = "%.1f" % scale_val
 	_screenshake_check.set_pressed_no_signal(sm.get_setting("screenshake"))
+	_wobble_check.set_pressed_no_signal(sm.get_setting("ui_wobble"))
 
 
 # ── UI Yardımcıları ──────────────────────────────────────────────────
 
 func _section_title(parent: Control, text: String) -> void:
-	var l := Label.new()
-	l.text = text
+	var l := UiKit.label(text, 44, UiKit.INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", 28)
 	parent.add_child(l)
-	parent.add_child(_spacer(4))
+	var u := Control.new()
+	u.custom_minimum_size = Vector2(0, 18)
+	u.draw.connect(func() -> void:
+		var w := u.size.x
+		Doodle.stroke(u, Doodle.squiggle(Vector2(w * 0.35, 9), Vector2(w * 0.65, 9), 3.0, 20.0), UiKit.SUN, 4.5))
+	parent.add_child(u)
 
 
 func _section_header(parent: Control, text: String) -> void:
-	parent.add_child(_spacer(4))
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", 18)
-	l.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
-	parent.add_child(l)
+	parent.add_child(_spacer(6))
+	parent.add_child(UiKit.label(text, 26, UiKit.CORAL))
 
 
 func _add_slider(parent: Control, label_text: String, min_v: float, max_v: float) -> HSlider:

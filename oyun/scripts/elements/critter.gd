@@ -1,3 +1,4 @@
+@tool
 extends CharacterBody2D
 ## Kaçan hayvan (ör. kuzu). Üç durum:
 ##   "flee":   oyuncu yaklaşınca ondan uzağa koşar (oyuncudan biraz yavaş). Zıplayamaz; çitler tutar.
@@ -8,7 +9,10 @@ extends CharacterBody2D
 
 signal caught(node: Node)
 
-@export var look := "lamb"
+@export var look := "lamb":
+	set(v):
+		look = v
+		queue_redraw()
 @export var flee_speed := 230.0
 @export var flee_range := 260.0
 
@@ -21,6 +25,8 @@ var _start: Vector2
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("critters")
 	# Kendi katmanında (3. bit = 4): tetik bölgeleri (ör. ağıl) onu görebilsin, oyuncu çarpmasın
 	collision_layer = 4
@@ -107,6 +113,13 @@ func _on_touch(body: Node2D) -> void:
 	if body is Player and mode == "flee":
 		mode = "follow"
 		caught.emit(self)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var h := EditorPreview.look(self, look)
+	EditorPreview.text(self, Vector2(-24, -h - 8), name, Color(1.0, 0.9, 0.55))
 
 
 func stay_at(pos: Vector2) -> void:

@@ -1,3 +1,4 @@
+@tool
 extends Area2D
 ## Etkileşimli nesne: yanındayken F (kolda Y) ile kullanılır, auto açıksa dokununca tetiklenir.
 ## Hikâye taşı okumak, çan çalmak, fener yakmak gibi işler için. Ne olacağına level betiği karar verir
@@ -5,8 +6,14 @@ extends Area2D
 
 signal used(node: Node)
 
-@export var look := "stone"
-@export var verb := "Use"         ## Yanında beliren yazı: "F / Y: <verb>"
+@export var look := "stone":
+	set(v):
+		look = v
+		queue_redraw()
+@export var verb := "Use":  ## Yanında beliren yazı: "F / Y: <verb>"
+	set(v):
+		verb = v
+		queue_redraw()
 @export var one_shot := true      ## Bir kez kullanılınca kapanır
 @export var auto := false         ## Dokununca kendiliğinden tetiklen (yavru kuş, eşya gibi)
 @export var glow := false         ## Hafifçe parlasın (dikkat çeksin)
@@ -19,6 +26,8 @@ var _t := 0.0
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	collision_layer = 0
 	add_to_group("interactables")
 	_t = randf() * 3.0
@@ -91,6 +100,13 @@ func _use() -> void:
 		done = true
 		_sprite.self_modulate = Color.WHITE
 	used.emit(self)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var h := EditorPreview.look(self, look)
+	EditorPreview.text(self, Vector2(-36, -h - 8), "%s [%s]" % [name, verb], Color(0.75, 0.9, 1.0))
 
 
 func reset_state() -> void:

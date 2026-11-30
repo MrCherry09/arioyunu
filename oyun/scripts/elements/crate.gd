@@ -1,3 +1,4 @@
+@tool
 extends CharacterBody2D
 ## İtilebilir kutu. Üstüne çıkılabilir, basınç plakasına basar, portaldan geçer.
 ## Orijin merkezde.
@@ -11,6 +12,8 @@ var _pushed := false
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("crate")
 	add_to_group("resettable")
 	_start = position
@@ -31,6 +34,16 @@ func _ready() -> void:
 	var col := CollisionShape2D.new()
 	col.shape = shape
 	add_child(col)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_rect(Rect2(-SIZE / 2.0, SIZE), Color(0.62, 0.42, 0.24))
+	var h := SIZE / 2.0 - Vector2(6, 6)
+	draw_line(-h, h, Color(0.42, 0.27, 0.14), 3.0)
+	draw_line(Vector2(h.x, -h.y), Vector2(-h.x, h.y), Color(0.42, 0.27, 0.14), 3.0)
+	EditorPreview.text(self, Vector2(-SIZE.x / 2.0, -SIZE.y / 2.0 - 6), name, Color(1.0, 0.8, 0.6))
 
 
 ## Oyuncu yandan iterken her kare çağırır

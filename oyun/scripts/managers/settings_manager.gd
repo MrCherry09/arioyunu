@@ -36,6 +36,7 @@ const DEFAULTS: Dictionary = {
 	"resolution_scale": 1.0,   # 0.5 – 2.0 arası
 	# --- Oynanış ---
 	"screenshake":    true,
+	"ui_wobble":      true,   # menülerde "kaynayan çizgi" efekti (bkz. Squiggle)
 }
 
 # ── Durum ─────────────────────────────────────────────────────────────
@@ -126,6 +127,9 @@ func _apply_setting(key: String, value: Variant) -> void:
 		"resolution_scale":
 			# 3D çözünürlük ölçeği; 2D canvas_items stretch'te etkisiz ama ileride işe yarar
 			get_viewport().scaling_3d_scale = clampf(value as float, 0.5, 2.0)
+		# ---- Arayüz ----
+		"ui_wobble":
+			Squiggle.set_enabled(bool(value))
 
 
 ## Ses bus'ının hacmini ayarlar (0–100 arası değer alır).

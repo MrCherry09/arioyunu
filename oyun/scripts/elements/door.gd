@@ -1,3 +1,4 @@
+@tool
 extends StaticBody2D
 ## Kapı. İki türü var:
 ## - channels doluysa: listedeki kanalların HEPSİ açıkken açılır (plaka, şalter, düğme).
@@ -5,9 +6,18 @@ extends StaticBody2D
 ## - key_id doluysa: o anahtarı taşıyan oyuncu değince kalıcı olarak açılır.
 ## İçinde oyuncu veya kutu varken kapanmaz. Orijin sol üst.
 
-@export var size := Vector2(40, 600)
-@export var channels: Array = []
-@export var key_id := ""
+@export var size := Vector2(40, 600):
+	set(v):
+		size = v
+		queue_redraw()
+@export var channels: Array = []:
+	set(v):
+		channels = v
+		queue_redraw()
+@export var key_id := "":
+	set(v):
+		key_id = v
+		queue_redraw()
 
 var _states := {}
 var _key_opened := false
@@ -20,6 +30,8 @@ var _lights: Array[ColorRect] = []
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("puzzle")
 	add_to_group("resettable")
 	_vis = ColorRect.new()
@@ -60,6 +72,15 @@ func _ready() -> void:
 	_area.add_child(acol)
 	add_child(_area)
 	_refresh()
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var c := Color(0.85, 0.7, 0.2) if key_id != "" else Color(0.35, 0.5, 0.75)
+	draw_rect(Rect2(Vector2.ZERO, size), c)
+	var t := ("key: " + key_id) if key_id != "" else ("door: " + ", ".join(channels))
+	EditorPreview.text(self, Vector2(0, -6), "%s %s" % [name, t], c.lightened(0.4))
 
 
 func on_channel(ch: String, on: bool) -> void:

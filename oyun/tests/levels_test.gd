@@ -6,6 +6,10 @@ extends SceneTree
 ##      dener (yürü, zıpla, çift zıpla, süzül, duvardan tırman...). Level baştan sona oynanabilir mi?
 ##   3) Questler ve NPC'ler: her quest bot tarafından baştan sona yapılır.
 ##   4) Geçişler: level biter -> cutscene -> yükleme -> sonraki level; cutscene atlanabiliyor.
+##   5) Yetenekler: her level doğru tüy yetenekleriyle başlar, tüy alınınca yetenek kartı açılır,
+##      tüyler zemine gömülü değil ve rotanın üstünde; çıkış bölgesi level'ı bitirir; terrain boyama.
+## Rota testi tüy yeteneklerini oyuncunun o noktada sahip olacağı kadar açar: rotada bir tüyün yanından
+## geçilince yeteneği açılır. Yani rota, "o yetenek olmadan oraya gidilebilir mi?" sorusunu da sınar.
 ## Çalıştırma (oyun/ klasöründen):
 ##   godot --headless --path . -s res://tests/levels_test.gd            (hepsi)
 ##   godot --headless --path . -s res://tests/levels_test.gd -- route   (sadece rota)
@@ -57,6 +61,10 @@ func tap(action: String, n := 2) -> void:
 
 
 func _run() -> void:
+	# Gerçek kayıt dosyasına dokunma: testler ayrı bir dosya kullanır
+	var gm: Node = root.get_node("GameManager")
+	gm.save_path = "user://test_savegame.json"
+	gm.delete_save()
 	var only: Array = OS.get_cmdline_user_args()
 	var all := only.is_empty()
 	if all or "flow" in only:
@@ -72,10 +80,14 @@ func _run() -> void:
 		for i in LEVELS.size():
 			if ResourceLoader.exists(LEVELS[i]):
 				await call("_quests_level_%d" % (i + 1))
+	if all or "abilities" in only:
+		print("== Yetenekler, tüyler, çıkış, terrain")
+		await _test_abilities()
 	if all or "transitions" in only:
 		print("== Level geçişleri")
 		await _test_transitions()
 	release_all()
+	gm.delete_save()
 	print("\nSONUÇ: %d geçti, %d kaldı" % [_pass, _fail])
 	for f in _fails:
 		print("  kalan: ", f)
@@ -86,7 +98,11 @@ func _run() -> void:
 # Level yükleme yardımcıları
 # =====================================================================
 
-func open_level(path: String) -> void:
+## Level'ı temiz bir oturumla aç: tüy yetenekleri sadece o levelin başındakiler olur.
+## skip_intro: Level 1'de açılış (düşen melek, bariyer, otomatik karşılaşma) atlanır; açılışı test eden yerler false verir
+func open_level(path: String, abilities: Array = [], skip_intro := true) -> void:
+	root.get_node("GameFlow").abilities = abilities.duplicate()
+	root.get_node("GameFlow").tutorial_done = {}
 	change_scene_to_file(path)
 	for i in 20:
 		await process_frame
@@ -98,11 +114,16 @@ func open_level(path: String) -> void:
 			break
 		await frames(1)
 	lv.dialogue.stop()
+	if skip_intro and lv.has_method("skip_intro"):
+		lv.skip_intro()
 	await frames(5)
 
 
 ## Diyalog/QTE kapansın ve oyuncunun kilidi kalksın (diyalog kapanınca ~0.15 sn kilitli kalır)
 func idle() -> void:
+	if lv and lv.unlock_popup and lv.unlock_popup.active:
+		lv.unlock_popup.close()
+		await frames(2)
 	if lv and lv.dialogue.active:
 		await finish()
 	for i in 120:
@@ -132,15 +153,31 @@ func _test_route(path: String) -> void:
 	await open_level(path)
 	var pts: Array = lv.get_node("Route").get_children()
 	check("rotada nokta var (%d)" % pts.size(), pts.size() >= 2)
+	# Tüy -> rotadaki en yakın nokta: oraya varınca yetenek açılmış sayılır
+	var feather_at := {}
+	for f in _feathers():
+		var best := 0
+		for k in pts.size():
+			if f.global_position.distance_to(pts[k].global_position) \
+					< f.global_position.distance_to(pts[best].global_position):
+				best = k
+		feather_at[f.ability] = best
 	for i in range(1, pts.size()):
 		var a: Marker2D = pts[i - 1]
 		var b: Marker2D = pts[i]
+		for id: String in feather_at:
+			if feather_at[id] <= i - 1:
+				p.unlock(id)
 		var tech: String = b.get_meta("tech", "walk")
 		lv.dialogue.stop()
 		p.input_locked = false
 		await _prepare(tech)
 		await put_at(a.global_position)
+		var names := [str(a.name), str(b.name)]  # level biterse düğümler silinir
 		var ok := await _go(b.global_position, tech)
+		if not is_instance_valid(lv):  # son nokta çıkışın içindeydi: level bitti, sahne değişti
+			check("%s -> %s (%s): çıkışa varıldı, level bitti" % [names[0], names[1], tech], ok)
+			break
 		var from_t := (a.global_position + Vector2(0, 25)) / TILE
 		var to_t := (b.global_position + Vector2(0, 25)) / TILE
 		check("%s -> %s (%s)" % [a.name, b.name, tech], ok,
@@ -176,15 +213,18 @@ func _go(target: Vector2, tech: String) -> bool:
 	var last_x := p.global_position.x
 	var start_x := p.global_position.x
 	for f in max_frames:
-		if lv.get("finished") == true:
+		# Çıkışa varıldı: level bitti ve sahne (cutscene'e) değişiyor olabilir
+		if not is_instance_valid(lv) or lv.get("finished") == true:
 			return true
-		# Yol üstünde kendiliğinden açılan hikâye konuşmaları rota testini durdurmasın
+		# Yol üstünde kendiliğinden açılan hikâye konuşmaları / yetenek kartı rota testini durdurmasın
+		if lv.unlock_popup.active:
+			lv.unlock_popup.close()
 		if lv.dialogue.active:
 			lv.dialogue.stop()
 		if _arrived(target):
 			release_all()
 			await frames(10)
-			return _arrived(target) or lv.get("finished") == true
+			return not is_instance_valid(lv) or _arrived(target) or lv.get("finished") == true
 		var pos := p.global_position
 		var dx := target.x - pos.x
 		var dy := target.y - pos.y  # eksi: hedef yukarıda
@@ -435,10 +475,17 @@ func win_qte() -> void:
 
 
 func _quests_level_1() -> void:
-	await open_level(LEVELS[0])
+	await open_level(LEVELS[0], [], false)
 	var q: QuestLog = lv.quests
-	# Melekle tanışma
-	await talk("FallenAngel")
+	# Melekle tanışma: yaklaşınca kendiliğinden başlar (bkz. features_test: açılış)
+	var site: Vector2 = lv.ent("CrashSite").position
+	await put_at(Vector2(site.x - 5 * TILE, site.y - 25))
+	for k in 400:
+		if lv.dialogue.active and lv.dialogue._asking() and lv.dialogue._opts.visible:
+			break
+		await frames(1)
+		if lv.dialogue.active and not lv.dialogue._asking():
+			await tap("interact", 2)
 	await choose(2)    # "I'll help you."
 	await finish()
 	check("L1: melekle tanışıldı, melek takip ediyor", lv.angel.player == p and lv.angel.visible)
@@ -551,6 +598,12 @@ func _quests_level_2() -> void:
 	await choose(0)    # "Light the fire."
 	await finish()
 	check("L2: ateş yandı, dağcı kurtarıldı", q.state("climber") == QuestLog.DONE and flow.story["climber"] == "helped")
+	# Dash tüyü madenciden hemen önce, yolun üstünde: al (kart + meleğin sözü)
+	var df: Node2D = lv.ent("FeatherDash")
+	await put_at(df.global_position)
+	await frames(5)
+	await idle()
+	check("L2: dash tüyü alındı", p.can(Abilities.DASH))
 	# Madenci: dash ile kayaları kır
 	await put_at(Vector2(34.5 * TILE, 62 * TILE - 25))
 	check("L2: madenci questi mağara ağzında başladı", q.is_active("miner"), q.quests.keys())
@@ -698,6 +751,127 @@ func _quests_level_3() -> void:
 # =====================================================================
 # Geçişler
 # =====================================================================
+
+# =====================================================================
+# Yetenekler ve tüyler
+# =====================================================================
+
+func _feathers() -> Array:
+	return lv.get_tree().get_nodes_in_group("feathers").filter(
+			func(f: Node) -> bool: return not f.is_queued_for_deletion() and lv.is_ancestor_of(f))
+
+
+func _test_abilities() -> void:
+	var flow: Node = root.get_node("GameFlow")
+	var expect := {0: [], 1: [Abilities.DOUBLE_JUMP], 2: [Abilities.DOUBLE_JUMP, Abilities.GLIDE, Abilities.DASH]}
+	var feathers := {0: [Abilities.DOUBLE_JUMP], 1: [Abilities.GLIDE, Abilities.DASH], 2: [Abilities.UPDRAFT]}
+	for i in LEVELS.size():
+		await open_level(LEVELS[i])
+		var tag := "L%d" % (i + 1)
+		var have := Abilities.UNLOCKABLE.filter(func(id: String) -> bool: return p.can(id))
+		check("%s doğrudan açılınca başlangıç yetenekleri %s" % [tag, expect[i]], have == expect[i], have)
+		var fs := _feathers()
+		var ids := fs.map(func(f: Node) -> String: return f.ability)
+		ids.sort()
+		var want: Array = feathers[i].duplicate()
+		want.sort()
+		check("%s tüyleri sahnede: %s" % [tag, want], ids == want, ids)
+		var ground: TileMapLayer = lv.get_node("Ground")
+		var route: Array = lv.get_node("Route").get_children()
+		for f: Node2D in fs:
+			var cell := ground.local_to_map(ground.to_local(f.global_position))
+			check("%s %s zemine gömülü değil" % [tag, f.name], ground.get_cell_source_id(cell) == -1, cell)
+			var best := INF
+			for k in range(1, route.size()):
+				var q := Geometry2D.get_closest_point_to_segment(f.global_position, route[k - 1].global_position,
+						route[k].global_position)
+				best = minf(best, q.distance_to(f.global_position))
+			check("%s %s ana yolda (rota çizgisine 3 tile'dan yakın)" % [tag, f.name], best < 3 * TILE, best / TILE)
+
+	# L1: tüye yürüyerek dokun -> kart -> melek konuşur -> yetenek açık
+	await open_level(LEVELS[0])
+	lv.set_angel_following(true)
+	var f: Node2D = lv.ent("FeatherDoubleJump")
+	await put_at(f.global_position + Vector2(-150, 0))
+	Input.action_press("move_right")
+	for k in 240:
+		if lv.unlock_popup.active:
+			break
+		await frames(1)
+	Input.action_release("move_right")
+	check("tüye dokununca yeni yetenek kartı açıldı", lv.unlock_popup.active)
+	check("kart açıkken oyuncu kilitli", p.input_locked)
+	check("çift zıplama açıldı (oyuncu ve GameFlow)", p.can(Abilities.DOUBLE_JUMP)
+			and Abilities.DOUBLE_JUMP in flow.abilities, flow.abilities)
+	var glyphs: Array = lv.unlock_popup.find_children("*", "Control", true, false).filter(
+			func(c: Node) -> bool: return c is InputGlyph)
+	check("kartta klavye ve kol tuşları", glyphs.any(func(g: InputGlyph) -> bool: return g.kind == InputGlyph.Kind.KEY)
+			and glyphs.any(func(g: InputGlyph) -> bool: return g.kind == InputGlyph.Kind.FACE))
+	for k in 300:
+		if not lv.unlock_popup.active:
+			break
+		await tap("interact", 2)
+	check("etkileşim tuşu kartı kapattı", not lv.unlock_popup.active)
+	await frames(5)
+	check("melek tüy sözünü söylüyor", lv.dialogue.active and lv.dialogue._speaker == "ANGEL", lv.dialogue._speaker)
+	await finish()
+	await idle()
+	check("konuşmadan sonra oyuncu serbest", not p.input_locked)
+	check("tüy toplandı (sahneden kalktı)", not is_instance_valid(f) or f.is_queued_for_deletion())
+	check("yeni yetenek: kullanımı gösteren ipucu geldi (double_jump)", lv.hints.current == "double_jump", lv.hints.current)
+
+	# Önceki levelden açık yetenek varsa o tüy hiç görünmez
+	await open_level(LEVELS[1], Abilities.UNLOCKABLE)
+	check("yeteneği zaten açık tüyler gösterilmiyor", _feathers().is_empty(), _feathers())
+
+	# Çıkış bölgesi (Entities/Exit) level'ı bitirir — eskiden hiç bağlanmıyordu
+	await open_level(LEVELS[0])
+	var exit: Node2D = lv.ent("Exit")
+	var inside: Vector2 = exit.global_position + exit.size / 2.0
+	await put_at(inside)
+	await frames(10)
+	await idle()
+	check("melekle tanışmadan çıkış level'ı bitirmiyor", not lv.finished)
+	lv._met_angel = true
+	await put_at(inside - Vector2(8 * TILE, 0))
+	await put_at(inside)
+	await frames(10)
+	check("çıkışa girince level bitti (cutscene'e geçiş)", await _wait_scene(root.get_node("GameFlow").CUTSCENE_SCENE, 120))
+
+	# Editörde terrain ile boyama: kenar/köşe/iç parçalar komşulara göre seçilir
+	var ts: TileSet = load("res://assets/tilesets/levels_tileset.tres")
+	var layer := TileMapLayer.new()
+	layer.tile_set = ts
+	root.add_child(layer)
+	var block: Array[Vector2i] = []
+	for x in 5:
+		for y in 4:
+			block.append(Vector2i(x, y))
+	layer.set_cells_terrain_connect(block, 0, 0)
+	var at := func(c: Vector2i) -> Vector2i: return layer.get_cell_atlas_coords(c)
+	check("terrain: sol üst köşe", at.call(Vector2i(0, 0)) == Vector2i(0, 0), at.call(Vector2i(0, 0)))
+	check("terrain: üst kenar", at.call(Vector2i(2, 0)) == Vector2i(1, 0), at.call(Vector2i(2, 0)))
+	check("terrain: sağ üst köşe", at.call(Vector2i(4, 0)) == Vector2i(2, 0), at.call(Vector2i(4, 0)))
+	check("terrain: sol kenar", at.call(Vector2i(0, 1)) == Vector2i(0, 1), at.call(Vector2i(0, 1)))
+	check("terrain: iç", at.call(Vector2i(2, 1)) in [Vector2i(1, 1), Vector2i(5, 0), Vector2i(6, 0),
+			Vector2i(6, 1), Vector2i(7, 1)], at.call(Vector2i(2, 1)))
+	check("terrain: alt kenar ve köşeler", at.call(Vector2i(0, 3)) == Vector2i(0, 2)
+			and at.call(Vector2i(2, 3)) == Vector2i(1, 2) and at.call(Vector2i(4, 3)) == Vector2i(2, 2))
+	var thin: Array[Vector2i] = [Vector2i(10, 0), Vector2i(11, 0), Vector2i(12, 0)]
+	layer.set_cells_terrain_connect(thin, 0, 0)
+	check("terrain: tek sıra ince platform", at.call(Vector2i(10, 0)) == Vector2i(0, 3)
+			and at.call(Vector2i(11, 0)) == Vector2i(1, 3) and at.call(Vector2i(12, 0)) == Vector2i(2, 3))
+	var col: Array[Vector2i] = [Vector2i(20, 0), Vector2i(20, 1), Vector2i(20, 2)]
+	layer.set_cells_terrain_connect(col, 0, 2)
+	check("terrain: tek sütun (bulut kaynağı)", layer.get_cell_source_id(Vector2i(20, 1)) == 2
+			and at.call(Vector2i(20, 0)) == Vector2i(3, 0) and at.call(Vector2i(20, 1)) == Vector2i(3, 2)
+			and at.call(Vector2i(20, 2)) == Vector2i(3, 3))
+	var planks: Array[Vector2i] = [Vector2i(0, 8), Vector2i(1, 8), Vector2i(2, 8)]
+	layer.set_cells_terrain_connect(planks, 1, 1)
+	check("terrain: tek yönlü kalaslar (dağ)", layer.get_cell_source_id(Vector2i(1, 8)) == 11
+			and at.call(Vector2i(0, 8)) == Vector2i(0, 3) and at.call(Vector2i(2, 8)) == Vector2i(2, 3))
+	layer.free()
+
 
 func _wait_scene(path: String, max_frames := 900) -> bool:
 	for i in max_frames:

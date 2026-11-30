@@ -1,12 +1,21 @@
+@tool
 extends Area2D
 ## İçindeki karakteri sürekli iten rüzgar bölgesi. Orijin sol üst.
 ## Yukarı akım (force.y < 0) süzülürken daha güçlü etki eder.
 
-@export var size := Vector2(200, 400)
-@export var force := Vector2(0, -800)
+@export var size := Vector2(200, 400):
+	set(v):
+		size = v
+		queue_redraw()
+@export var force := Vector2(0, -800):
+	set(v):
+		force = v
+		queue_redraw()
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	collision_layer = 0
 	var bg := ColorRect.new()
 	bg.size = size
@@ -38,6 +47,17 @@ func _ready() -> void:
 	add_child(col)
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var c := Color(0.6, 0.85, 1.0)
+	EditorPreview.box(self, Rect2(Vector2.ZERO, size), c, "%s  wind %s" % [name, force], 0.12)
+	var mid := size / 2.0
+	var reach := minf(minf(size.x, size.y) * 0.4, 160.0)
+	if force.length() > 0.0:
+		EditorPreview.arrow(self, mid - force.normalized() * reach, mid + force.normalized() * reach, c, 4.0)
 
 
 func _on_body_entered(body: Node2D) -> void:

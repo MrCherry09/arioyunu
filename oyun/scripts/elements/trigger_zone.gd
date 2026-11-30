@@ -1,15 +1,24 @@
+@tool
 extends Area2D
 ## Görünmez bölge: oyuncu (veya kuzu gibi bir hayvan) girince entered sinyali verir.
 ## Teslim noktaları, level çıkışı, Gate gibi yerler için. Orijin sol üst köşede.
 
 signal entered(body: Node2D)
 
-@export var size := Vector2(96, 96)
-@export var label_text := ""   ## Doluysa bölgenin üstünde yazar (ör. "Pen")
+@export var size := Vector2(96, 96):
+	set(v):
+		size = v
+		queue_redraw()
+@export var label_text := "":  ## Doluysa bölgenin üstünde yazar (ör. "Pen")
+	set(v):
+		label_text = v
+		queue_redraw()
 @export var debug_color := Color(0, 0, 0, 0)  ## Görünür olsun istersen renk ver
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	collision_layer = 0
 	collision_mask = 1 | 4   # oyuncu (1) ve hayvanlar (4, bkz. critter.gd)
 	monitoring = true
@@ -35,6 +44,12 @@ func _ready() -> void:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(l)
 	body_entered.connect(func(b: Node2D) -> void: entered.emit(b))
+
+
+func _draw() -> void:
+	if Engine.is_editor_hint():
+		var t: String = str(name) if label_text == "" else "%s: %s" % [name, label_text]
+		EditorPreview.box(self, Rect2(Vector2.ZERO, size), Color(1.0, 0.85, 0.3), t, 0.08)
 
 
 ## Şu an içinde olan gövdeler arasında koşulu sağlayan var mı

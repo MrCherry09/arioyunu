@@ -1,3 +1,4 @@
+@tool
 extends Area2D
 ## Işık topu (piksel art): meleği iyileştirmek için toplanır.
 ## Tüm görseller koddan, seçilen renge göre piksel piksel üretilir ve PIXEL kat büyütülür
@@ -13,9 +14,18 @@ extends Area2D
 
 signal collected(amount: float)
 
-@export var heal_amount := 10.0
-@export var color := Color(1.0, 0.85, 0.5)   ## Ana renk (sıcak altın)
-@export var radius := 14.0                   ## Ekran pikseli cinsinden yaklaşık yarıçap
+@export var heal_amount := 10.0:
+	set(v):
+		heal_amount = v
+		queue_redraw()
+@export var color := Color(1.0, 0.85, 0.5):  ## Ana renk (sıcak altın)
+	set(v):
+		color = v
+		queue_redraw()
+@export var radius := 14.0:  ## Ekran pikseli cinsinden yaklaşık yarıçap
+	set(v):
+		radius = v
+		queue_redraw()
 
 const PIXEL := 3          ## 1 sanat pikseli = 3 ekran pikseli
 const FLY_TIME := 0.45
@@ -39,6 +49,8 @@ static var _cache := {}   ## Aynı renk/boyuttaki toplar dokuları paylaşır
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("light_orbs")
 	collision_layer = 0
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -141,6 +153,14 @@ func _process(delta: float) -> void:
 		_twinkle.position = Vector2(_snap(randf_range(-r, r)), _snap(randf_range(-r, r * 0.3)))
 		_twinkle.show()
 		get_tree().create_timer(0.18).timeout.connect(_twinkle.hide)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_circle(Vector2.ZERO, radius * 1.8, Color(color, 0.25))
+	draw_circle(Vector2.ZERO, radius, color)
+	EditorPreview.text(self, Vector2(-14, -radius - 10), "+%d" % int(heal_amount), color.lightened(0.3))
 
 
 func _snap(v: float) -> float:

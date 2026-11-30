@@ -10,6 +10,7 @@ class_name GameInput
 ##   Oda değiş : LB / RB
 ##   Sıfırla   : Select (Back / Share)
 ##   Duraklat  : Esc / Start (Options)
+##   Yetenekler: Tab / Back (Select, View)  -> doğrudan yetenekler ekranını açar / kapatır
 
 const DEADZONE := {
 	"move_left": 0.2,
@@ -28,6 +29,7 @@ static func setup() -> void:
 		"interact": [KEY_F, KEY_ENTER, _btn(JOY_BUTTON_Y)],
 		"restart": [KEY_R, _btn(JOY_BUTTON_BACK)],
 		"pause": [KEY_ESCAPE, _btn(JOY_BUTTON_START)],
+		"abilities": [KEY_TAB, _btn(JOY_BUTTON_BACK)],
 		"next_room": [KEY_E, KEY_PAGEDOWN, _btn(JOY_BUTTON_RIGHT_SHOULDER)],
 		"prev_room": [KEY_Q, KEY_PAGEUP, _btn(JOY_BUTTON_LEFT_SHOULDER)],
 	}

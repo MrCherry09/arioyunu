@@ -1,14 +1,23 @@
+@tool
 extends StaticBody2D
 ## Dash veya yere çakılma ile kırılan blok. Oyuncu ölünce geri gelir. Orijin sol üst.
 
-@export var size := Vector2(50, 30)
-@export var color := Color(0.8, 0.5, 0.25)
+@export var size := Vector2(50, 30):
+	set(v):
+		size = v
+		queue_redraw()
+@export var color := Color(0.8, 0.5, 0.25):
+	set(v):
+		color = v
+		queue_redraw()
 
 var _col: CollisionShape2D
 var _broken := false
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("resettable")
 	var vis := ColorRect.new()
 	vis.size = size
@@ -30,6 +39,17 @@ func _ready() -> void:
 	_col.shape = shape
 	_col.position = size / 2.0
 	add_child(_col)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), color)
+	draw_polyline(PackedVector2Array([
+		Vector2(size.x * 0.2, 0), Vector2(size.x * 0.45, size.y * 0.45),
+		Vector2(size.x * 0.3, size.y * 0.7), Vector2(size.x * 0.6, size.y),
+	]), color.darkened(0.45), 2.0)
+	EditorPreview.text(self, Vector2(0, -6), name + " (breakable)", color.lightened(0.4))
 
 
 func smash() -> void:

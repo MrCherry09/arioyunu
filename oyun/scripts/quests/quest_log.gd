@@ -73,6 +73,22 @@ func fail(id: String) -> void:
 	changed.emit()
 
 
+## Kayıt için: tüm quest durumları (JSON'a uygun)
+func to_dict() -> Dictionary:
+	return {"quests": quests.duplicate(true), "order": _order}
+
+
+## Kayıttan yükle (bildirim göstermeden)
+func from_dict(d: Dictionary) -> void:
+	quests = (d.get("quests", {}) as Dictionary).duplicate(true)
+	for id: String in quests:
+		var qd: Dictionary = quests[id]
+		for k in ["count", "total", "order"]:
+			qd[k] = int(qd.get(k, 0))
+	_order = int(d.get("order", quests.size()))
+	changed.emit()
+
+
 ## HUD için: aktif questler, başlama sırasına göre
 func active_list() -> Array:
 	var out := []

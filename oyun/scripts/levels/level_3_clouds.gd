@@ -1,3 +1,4 @@
+@tool
 extends Level
 ## LEVEL 3 - BULUTLARIN ÜSTÜ. Yüzen adalar; altta yürünebilir bulut denizi (düşmek ölüm değil,
 ## yastıklar ve yukarı akımlar adalara geri taşır). Sonunda Cennet Kapısı.
@@ -257,6 +258,36 @@ func _process(delta: float) -> void:
 		_set_spirit("skipped")
 		if not dialogue.active:
 			say(StoryData.LEFT_BEHIND["spirit"])
+
+
+func _persist_interactable(n: Node) -> bool:
+	# Yavrular, fenerler ve çan bulmacası: level kendisi geri kurar (_after_load)
+	return not (str(n.name).begins_with("Chick") or str(n.name).begins_with("Lantern") or str(n.name) == "SkyBell")
+
+
+func _get_flags() -> Dictionary:
+	return {"delivered": _delivered}
+
+
+func _set_flags(f: Dictionary) -> void:
+	_delivered = int(f.get("delivered", 0))
+
+
+func _after_load() -> void:
+	if story().get("spirit", "") == "accepted":
+		_spawn_spirit_follower(ent("Spirit"))  # ruh yeniden yanımızda
+	for i in _delivered:
+		var c: Node = ent("Chick%d" % (i + 1))
+		if c:
+			c.hide()
+			c.done = true
+	if _delivered > 0:
+		ent("Bird").global_position = ent("Nest").global_position + Vector2(70, 0)
+	if quests.state("lanterns") == QuestLog.DONE:
+		for i in 4:
+			var l: Node = ent("Lantern%d" % (i + 1))
+			l.set_look("lantern_on")
+			l.done = true
 
 
 func _on_gate(body: Node2D) -> void:

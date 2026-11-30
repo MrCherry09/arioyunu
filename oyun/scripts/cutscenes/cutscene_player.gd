@@ -8,6 +8,7 @@ extends Node2D
 const W := 1152.0
 const H := 648.0
 const GROUND_Y := 520.0
+const STAIR_STEPS := 9
 
 var dialogue: DialogueBox
 var _layer: CanvasLayer
@@ -55,6 +56,11 @@ func _label(size: int, pos: Vector2) -> Label:
 	return l
 
 
+## Sahne değişince (atlama, yükleme) bekleyen zamanlamalar dursun: ağaç dışında get_tree() yok
+func _exit_tree() -> void:
+	_done = true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") and not _done:
 		get_viewport().set_input_as_handled()
@@ -96,6 +102,8 @@ func _scene_forest_to_mountain() -> void:
 	var an := _char("angel", Vector2(-110, GROUND_Y - 30))
 
 	await _fade_in()
+	if _done:
+		return
 	var tw := create_tween().set_parallel()
 	tw.tween_property(pl, "position:x", 430.0, 3.2)
 	tw.tween_property(an, "position:x", 360.0, 3.2)
@@ -130,19 +138,22 @@ func _scene_mountain_to_clouds() -> void:
 	await _fade_in()
 	if _done:
 		return
-	# Işıktan merdiven: basamaklar sırayla belirir
+	# Işıktan merdiven: zirveden gökyüzüne yükselen yumuşak parıltılı basamaklar sırayla belirir
 	var steps := []
-	for i in 9:
-		var s := ColorRect.new()
-		s.size = Vector2(70, 12)
-		s.position = Vector2(560 + i * 62, GROUND_Y - 20 - i * 52)
-		s.color = Color(1.4, 1.3, 0.9, 0.0)
-		s.z_index = 2
-		add_child(s)
-		steps.append(s)
-		var t := create_tween()
-		t.tween_property(s, "color:a", 1.0, 0.25)
-		await _wait(0.12)
+	for i in STAIR_STEPS:
+		var st := ColorRect.new()
+		st.size = Vector2(58, 10)
+		st.position = Vector2(540 + i * 52, GROUND_Y - 22 - (i + 1) * 26)
+		st.color = Color(1.35, 1.25, 0.85, 0.0)
+		st.z_index = 2
+		add_child(st)
+		var halo := _halo(st.position + Vector2(29, 5), Vector2(1.2, 0.5))
+		halo.modulate.a = 0.0
+		steps.append(st)
+		var t := create_tween().set_parallel()
+		t.tween_property(st, "color:a", 1.0, 0.25)
+		t.tween_property(halo, "modulate:a", 0.55, 0.25)
+		await _wait(0.1)
 		if _done:
 			return
 	var lines := [["ANGEL", "The Stairway. Exactly where it was... before."]]
@@ -152,11 +163,20 @@ func _scene_mountain_to_clouds() -> void:
 	await _say(lines)
 	if _done:
 		return
-	# İkisi merdivenden yükselir, ekran beyaza açılır
-	var tw := create_tween().set_parallel()
-	tw.tween_property(pl, "position", Vector2(560 + 8 * 62 + 30, GROUND_Y - 20 - 8 * 52), 3.0)
-	tw.tween_property(an, "position", Vector2(560 + 8 * 62 - 30, GROUND_Y - 50 - 8 * 52), 3.0)
-	await _wait_tween(tw)
+	# Önce zeminde merdivenin dibine yürürler, sonra basamak basamak tırmanırlar, en üstte ışığa karışırlar
+	var walk := create_tween().set_parallel()
+	walk.tween_property(pl, "position:x", 520.0, 1.3)
+	walk.tween_property(an, "position:x", 470.0, 1.3)
+	await _wait_tween(walk)
+	if _done:
+		return
+	for i in STAIR_STEPS:
+		var top: Vector2 = (steps[i] as ColorRect).position + Vector2(29, 0)
+		_hop(an, top + Vector2(-34, -34), 22.0, 0.3)   # melek biraz geriden ve yukarıdan
+		await _hop(pl, top, 20.0, 0.3)
+		if _done:
+			return
+	await _wait(0.2)
 	if _done:
 		return
 	var flash := ColorRect.new()
@@ -168,12 +188,46 @@ func _scene_mountain_to_clouds() -> void:
 	var tf := create_tween()
 	tf.tween_property(flash, "color:a", 1.0, 0.7)
 	await _wait_tween(tf)
+	if _done:
+		return
 	_caption.add_theme_color_override("font_color", Color(0.2, 0.15, 0.3))
 	_caption.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.6))
 	await _show_caption("Part 3 - Above the Clouds")
 
 
 # --- Sahne parçaları ---
+
+## Düğümü bir yay çizerek hedefe zıplat (basamak çıkma)
+func _hop(n: Node2D, to: Vector2, height: float, dur: float) -> void:
+	var from := n.position
+	var tw := create_tween()
+	tw.tween_method(func(t: float) -> void:
+		n.position = from.lerp(to, t) + Vector2(0, -sin(t * PI) * height), 0.0, 1.0, dur)
+	await _wait_tween(tw)
+
+
+## Yumuşak, toplamalı (additive) parıltı lekesi
+func _halo(pos: Vector2, scl: Vector2) -> Sprite2D:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(1.0, 0.92, 0.6, 0.8), Color(1.0, 0.92, 0.6, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 96
+	gt.height = 96
+	var sp := Sprite2D.new()
+	sp.texture = gt
+	sp.position = pos
+	sp.scale = scl
+	sp.z_index = 1
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	sp.material = add
+	add_child(sp)
+	return sp
+
 
 func _sky(top: Color, bottom: Color) -> void:
 	var g := Gradient.new()
@@ -264,6 +318,8 @@ func _char(id: String, pos: Vector2) -> Node2D:
 # --- Zamanlama yardımcıları (atlanınca hemen döner) ---
 
 func _fade_in() -> void:
+	if _done:
+		return
 	_fade.modulate.a = 1.0
 	var tw := create_tween()
 	tw.tween_property(_fade, "modulate:a", 0.0, 0.8)
@@ -271,6 +327,8 @@ func _fade_in() -> void:
 
 
 func _show_caption(text: String) -> void:
+	if _done:
+		return
 	_caption.text = text
 	var tw := create_tween()
 	tw.tween_property(_caption, "modulate:a", 1.0, 0.6)

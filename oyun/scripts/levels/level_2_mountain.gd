@@ -1,3 +1,4 @@
+@tool
 extends Level
 ## LEVEL 2 - DAĞ. Aşağıdan yukarı tırmanış; zirvede ışıktan merdiven.
 ##
@@ -273,6 +274,30 @@ func _on_respawned() -> void:
 	super._on_respawned()
 	for id: String in _bells:
 		get_tree().call_group("puzzle", "on_channel", id, true)
+
+
+func _get_flags() -> Dictionary:
+	return {"bells": _bells.keys(), "miner_freed": _miner_freed, "miner_thanked": _miner_thanked,
+			"summit": _summit_reached}
+
+
+func _set_flags(f: Dictionary) -> void:
+	_bells.clear()
+	for k: String in f.get("bells", []):
+		_bells[k] = true
+	_miner_freed = bool(f.get("miner_freed", false))
+	_miner_thanked = bool(f.get("miner_thanked", false))
+	_summit_reached = bool(f.get("summit", false))
+
+
+func _after_load() -> void:
+	for id: String in _bells:
+		get_tree().call_group("puzzle", "on_channel", id, true)  # tapınak kapısının kanalları
+	if _miner_freed:
+		for i in 3:
+			ent("Rockfall%d" % i).smash()
+	if story().get("climber", "") == "helped":
+		ent("Climber").shiver = false
 
 
 func _before_complete() -> void:

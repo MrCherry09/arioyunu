@@ -1,11 +1,24 @@
+@tool
 extends StaticBody2D
 ## Renk bloğu: aynı kanaldaki şalter her çekildiğinde katı/hayalet arasında değişir.
 ## İçinde oyuncu veya kutu varken katılaşmaz, çıkmasını bekler. Orijin sol üst.
 
-@export var size := Vector2(60, 24)
-@export var channel := ""
-@export var solid_at_start := true
-@export var color := Color(0.9, 0.3, 0.35)
+@export var size := Vector2(60, 24):
+	set(v):
+		size = v
+		queue_redraw()
+@export var channel := "":
+	set(v):
+		channel = v
+		queue_redraw()
+@export var solid_at_start := true:
+	set(v):
+		solid_at_start = v
+		queue_redraw()
+@export var color := Color(0.9, 0.3, 0.35):
+	set(v):
+		color = v
+		queue_redraw()
 ## "toggle": şalter her çekildiğinde katı/hayalet değişir.
 ## "hold": kanal açık olduğu sürece solid_at_start'ın tersi olur (ör. plaka basılıyken inen köprü).
 @export_enum("toggle", "hold") var mode := "toggle"
@@ -18,6 +31,8 @@ var _area: Area2D
 
 
 func _ready() -> void:
+	if EditorPreview.setup(self):
+		return
 	add_to_group("puzzle")
 	add_to_group("resettable")
 	_fill = ColorRect.new()
@@ -47,6 +62,14 @@ func _ready() -> void:
 	add_child(_area)
 	_want = solid_at_start
 	_apply(solid_at_start)
+
+
+func _draw() -> void:
+	if not Engine.is_editor_hint():
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(color, 1.0 if solid_at_start else 0.25))
+	draw_rect(Rect2(Vector2.ZERO, size), color.lightened(0.3), false, 2.0)
+	EditorPreview.text(self, Vector2(0, -6), "%s: %s (%s)" % [name, channel, mode], color.lightened(0.4))
 
 
 func on_channel(ch: String, on: bool) -> void:
