@@ -479,11 +479,15 @@ func _physics_process(delta: float) -> void:
 			_ghost(Color(0.55, 0.9, 1.0, 0.8), 0.32)
 
 	# --- Yere çakılma: uzamış gövde, arkada kor çizgileri
-	var pounding := player.is_pounding()
+	# Yere değdiği karede Player hâlâ "pounding" der: o karede şekli geri vermek, çarpma efektinin
+	# başlattığı sıkışma tween'ini öldürüp sprite'ı sonsuza dek uzun bırakıyordu.
+	var pounding := player.is_pounding() and not on_floor
 	if pounding:
 		if _squash_tween:
 			_squash_tween.kill()
 		player.squash = Vector2(0.8, 1.25)
+	elif (_squash_tween == null or not _squash_tween.is_running()) and not player.squash.is_equal_approx(Vector2.ONE):
+		player.squash = player.squash.lerp(Vector2.ONE, 0.35)   # güvenlik ağı: tween yoksa normale dön
 	_pound_trail.emitting = pounding
 
 	# --- Smear (dash / çakılma / hızlı kayma): sprite'ın arkasında iz bırakır

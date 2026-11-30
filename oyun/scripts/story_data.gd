@@ -387,3 +387,81 @@ static func ending(helped: int) -> Array:
 	if helped > 0:
 		return [ENDING_NORMAL, "NORMAL ENDING: Betrayal", "A boss fight with the angel starts here."]
 	return [ENDING_BAD, "BAD ENDING: The Fall", "Both of you are cast into hell. The game starts over."]
+
+
+# =====================================================================
+# Sonların sahneleri (bkz. cutscenes/ending_player.gd) ve rozetleri
+# =====================================================================
+
+## Sonların sırası (ana menüdeki rozet sırası)
+const ENDING_ORDER := ["wings", "betrayal", "fall"]
+
+## id -> ad, tür, kısa söz (bitiş kartında ve rozet ipucunda görünür)
+const ENDINGS := {
+	"wings": {"name": "Wings", "kind": "GOOD ENDING", "line": "Light doesn't fade when you share it."},
+	"betrayal": {"name": "Betrayal", "kind": "NORMAL ENDING", "line": "A key is only useful until the door opens."},
+	"fall": {"name": "The Fall", "kind": "BAD ENDING", "line": "Those who do not share the light go where there is none."},
+}
+
+
+## Yapılan yardım sayısına göre son: 3 = wings, 1-2 = betrayal, 0 = fall
+static func ending_id(helped: int) -> String:
+	if helped >= HELP_TOTAL:
+		return "wings"
+	if helped > 0:
+		return "betrayal"
+	return "fall"
+
+
+## İYİ SON: kapı açılınca yardım edilenler kapının önünde belirir, sonra meleğin kanatları döner
+const GOOD_MEMORIES := [
+	["ANGEL", "The child. The climber. The lost light... They all came."],
+	["GATEKEEPER", "The Gate remembers every hand that was held out."],
+]
+
+const GOOD_WINGS := [
+	["ANGEL", "My feathers... they are coming back."],
+	["ANGEL", "(to you) Don't just stand there, mortal. Hold on to me."],
+]
+
+const GOOD_FLIGHT := [
+	["ANGEL", "I thought home was a place. It is wherever the light is shared."],
+]
+
+## ORTA SON: melek lendiği tüyleri geri alır, ardından üç turluk düello
+const NORMAL_TAKE := [
+	["ANGEL", "Give them back. Every feather I lent you."],
+	["ANGEL", "Stay down, little key. It will be quick."],
+]
+
+## Her tur: intro (melek), qte (başlık), hit (melek, isabetten sonra)
+const NORMAL_ROUNDS := [
+	{
+		"intro": [["ANGEL", "Feathers. Fall."]],
+		"qte": "Dodge the feather rain!",
+		"hit": [["ANGEL", "...Lucky."]],
+	},
+	{
+		"intro": [["ANGEL", "I always hated waiting. Let me show you speed."]],
+		"qte": "Leap over the charge!",
+		"hit": [["ANGEL", "How are you still standing?"]],
+	},
+	{
+		"intro": [["ANGEL", "Enough. Down you go."]],
+		"qte": "Slip the shockwave!",
+		"hit": [],
+	},
+]
+
+const NORMAL_DEFEAT := [
+	["ANGEL", "I lost to a mortal... No. I lost because I underestimated a mortal."],
+	["GATEKEEPER", "Aurel. This time you fall by your own choice."],
+]
+
+## KÖTÜ SON: cehennemde meleğin son sözü
+const BAD_HELL := [
+	["ANGEL", "(in the dark, one last time) Maybe... if we had started over."],
+]
+
+## Kötü sondan sonra yeni oyun başlayınca meleğin ilk cümlesi değişir (docs/hikaye.md, karar 7)
+const INTRO_AGAIN := ["ANGEL", "...You again? Of course. Of course it's you."]

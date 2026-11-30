@@ -257,6 +257,10 @@ func _tree_for(npc: Node) -> Dictionary:
 		"fallen_angel":
 			var t: Dictionary = StoryData.INTRO.duplicate(true)
 			t["go"]["action"] = "joined"
+			# Kötü sondan sonra yeni oyun: melek bir kez "yine mi sen?" der
+			var gm := get_node_or_null("/root/GameManager")
+			if gm and gm.consume_again():
+				t["start"]["lines"][0] = StoryData.INTRO_AGAIN
 			return t
 		"granny":
 			return _granny_tree()
@@ -383,7 +387,7 @@ func _on_child_rescued(npc: Node) -> void:
 	_set_child("helped")
 	npc.position = ent("Well").position + Vector2(70, 0)
 	npc.z_index = 0
-	angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 3, 3)
+	angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 4, 3)
 	quests.complete("child")
 	reward_orb(npc.position + Vector2(0, -90))
 	await say(StoryData.CHILD_RESCUED)

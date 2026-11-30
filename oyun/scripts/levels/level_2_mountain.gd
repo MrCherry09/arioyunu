@@ -165,7 +165,7 @@ func _on_action(npc: Node, a: String) -> void:
 			_set_climber("helped")
 			npc.shiver = false
 			_light_campfire()
-			angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 11)
+			angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 1, 11)
 			quests.complete("climber")
 			reward_orb(npc.position + Vector2(0, -100))
 		"start_bells":

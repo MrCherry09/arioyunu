@@ -113,9 +113,9 @@ func _ready() -> void:
 	add_child(angel)
 	# Önceki levellerde kazanılan yardım ödülleri meleğin üstünde kalsın
 	if story().get("child", "") == "helped":
-		angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 3, 3)
+		angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 4, 3)
 	if story().get("climber", "") == "helped":
-		angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 11)
+		angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 1, 11)
 
 	dialogue = DialogueBox.new()
 	dialogue.player = player

@@ -21,6 +21,7 @@ const TRANSITIONS := {1: "forest_to_mountain", 2: "mountain_to_clouds"}
 
 const LOADING_SCENE := "res://scenes/ui/loading_screen.tscn"
 const CUTSCENE_SCENE := "res://scenes/cutscenes/cutscene.tscn"
+const ENDING_SCENE := "res://scenes/cutscenes/ending.tscn"
 const TEST_ROOMS := "res://scenes/test_rooms.tscn"
 const MAIN_MENU := "res://scenes/ui/main_menu.tscn"
 
@@ -37,6 +38,9 @@ var resume := {}
 ## false: hata ayıklama atlamasından sonra kayıt yazılmaz (gerçek kayıt bozulmasın)
 var saving_enabled := true
 
+## Bir son başlıyor (level henüz yerinde: sahne bir sonraki karede değişir). Testler ve ileride başarımlar dinler.
+signal ending_started(id: String)
+
 ## Son kullanılan giriş cihazı: tuş ipuçları (klavye / kol) buna göre çizilir
 signal input_device_changed(using_pad: bool)
 var using_pad := false
@@ -46,6 +50,10 @@ var pending_scene := ""
 var pending_caption := ""
 var pending_cutscene := ""
 var _after_cutscene_level := 0
+
+## Oynayan / son oynayan son ("wings", "betrayal", "fall") ve rozeti ilk kez mi kazanıldı
+var ending_id := ""
+var ending_is_new := false
 
 
 func _ready() -> void:
@@ -130,11 +138,46 @@ func goto_level(n: int, debug := false) -> void:
 	load_scene(LEVELS[current_level - 1], LEVEL_NAMES[current_level - 1])
 
 
-## Level n tamamlandı: varsa geçiş cutscene'i, sonra sonraki level
+## Level n tamamlandı: varsa geçiş cutscene'i, sonra sonraki level. Son level: hikâyeye göre son
 func complete_level(n: int) -> void:
 	if not TRANSITIONS.has(n):
-		return  # son level: Gate'ten sonrası henüz yok (level kendisi gösterir)
+		play_ending()
+		return
 	play_cutscene(TRANSITIONS[n], n + 1)
+
+
+## Yardım edilen kişi sayısı (çocuk, dağcı, ruh): 0..3
+func helped_count() -> int:
+	var c := 0
+	for k in ["child", "climber", "spirit"]:
+		if story.get(k, "") == "helped":
+			c += 1
+	return c
+
+
+## Seçimlere göre son: "wings" (3), "betrayal" (1-2), "fall" (0)
+func ending_for_story() -> String:
+	return StoryData.ending_id(helped_count())
+
+
+## Sonu oynat (id verilmezse seçimlere göre). award: false -> rozet verilmez (hata ayıklama)
+func play_ending(id := "", award := true) -> void:
+	if id == "":
+		id = ending_for_story()
+	ending_id = id
+	var gm := get_node_or_null("/root/GameManager")
+	ending_is_new = award and gm != null and gm.unlock_ending(id)
+	pending_cutscene = "ending_" + id
+	_after_cutscene_level = 0
+	ending_started.emit(id)
+	get_tree().paused = false
+	get_tree().change_scene_to_file(ENDING_SCENE)
+
+
+## Son sahnesi ve bitiş kartı bitti: ana menüye dön (rozet orada görünür)
+func finish_ending() -> void:
+	pending_cutscene = ""
+	load_scene(MAIN_MENU)
 
 
 func play_cutscene(id: String, then_level: int) -> void:

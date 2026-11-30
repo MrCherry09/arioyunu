@@ -424,6 +424,8 @@ func _close() -> void:
 	_panel.hide()
 	_set_opts(false)
 	finished.emit()
+	if not is_inside_tree():   # son satırın bitirdiği geri çağrı sahneyi değiştirmiş olabilir (ör. sonlar)
+		return
 	# Kapatan tuş basışı oyuncuya zıplama/etkileşim olarak geçmesin.
 	# Geri çağrı hemen yeni bir diyalog açarsa (active tekrar true) kilit açılmaz.
 	await get_tree().create_timer(0.15).timeout

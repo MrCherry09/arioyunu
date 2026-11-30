@@ -8,6 +8,9 @@ extends Node
 ##   • save_game()    → game_data'yı diske yazar (önce geçici dosyaya, sonra yerine: yarım kayıt kalmaz)
 ##   • load_game()    → diskten okur, doğrular, game_data'yı günceller
 ##   • has_save(), save_info(), delete_save()
+##
+## Profil (user://profile.json): kayıttan AYRI, kalıcı bilgiler. Şimdilik bitirilen sonlar (rozetler):
+## yeni oyun ya da kaydı silmek rozetleri silmez. unlock_ending(), has_ending(), earned_endings().
 
 # ── Sinyaller ─────────────────────────────────────────────────────────
 signal game_loaded(data: Dictionary)
@@ -18,9 +21,18 @@ signal scene_changing(scene_path: String)
 # ── Sabitler ──────────────────────────────────────────────────────────
 const DEFAULT_SAVE_PATH := "user://savegame.json"
 const VERSION := 2
+const DEFAULT_PROFILE_PATH := "user://profile.json"
+const PROFILE_VERSION := 1
 
 ## Kayıt dosyasının yolu. Testler bunu başka bir dosyaya çevirir: gerçek kayıt bozulmasın.
-var save_path := DEFAULT_SAVE_PATH
+## (Profil dosyası da buna göre ayrılır: kayıt yolu değişince profil yeniden okunur.)
+var save_path := DEFAULT_SAVE_PATH:
+	set(v):
+		save_path = v
+		load_profile()
+
+## Kalıcı profil: {"version": 1, "endings": {"wings": {"count": 2, "first": "..."}}, "again": false}
+var profile: Dictionary = {}
 
 # ── Durum ─────────────────────────────────────────────────────────────
 var game_data: Dictionary = {}
@@ -35,6 +47,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_session_start = Time.get_ticks_msec() / 1000.0
 	game_data = blank_data()
+	load_profile()
 
 
 static func blank_data() -> Dictionary:
@@ -147,6 +160,104 @@ func save_info() -> Dictionary:
 func delete_save() -> void:
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)
+
+
+# ── Profil: bitirilen sonlar (rozetler) ─────────────────────────────
+
+static func blank_profile() -> Dictionary:
+	return {"version": PROFILE_VERSION, "endings": {}, "again": false}
+
+
+## Profil dosyasının yolu: gerçek kayıt yolundaysa user://profile.json, testlerde kayda bitişik ayrı bir dosya
+func profile_path() -> String:
+	return DEFAULT_PROFILE_PATH if save_path == DEFAULT_SAVE_PATH else save_path + ".profile"
+
+
+func load_profile() -> void:
+	profile = blank_profile()
+	var path := profile_path()
+	if not FileAccess.file_exists(path):
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return
+	var json := JSON.new()
+	var err := json.parse(file.get_as_text())
+	file.close()
+	if err != OK or not json.data is Dictionary:
+		push_warning("GameManager: Profil bozuk – yok sayıldı.")
+		return
+	var d: Dictionary = json.data
+	if d.get("endings") is Dictionary:
+		for id: String in StoryData.ENDING_ORDER:   # bilinmeyen kimlikler yok sayılır
+			var e = (d["endings"] as Dictionary).get(id)
+			if e is Dictionary:
+				profile["endings"][id] = {"count": maxi(int((e as Dictionary).get("count", 1)), 1),
+						"first": str((e as Dictionary).get("first", ""))}
+	profile["again"] = bool(d.get("again", false))
+
+
+func save_profile() -> bool:
+	var path := profile_path()
+	var tmp := path + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if file == null:
+		push_warning("GameManager: Profil yazılamadı – %s" % error_string(FileAccess.get_open_error()))
+		return false
+	file.store_string(JSON.stringify(profile, "\t"))
+	file.close()
+	var dir := DirAccess.open(path.get_base_dir())
+	if dir == null or dir.rename(tmp.get_file(), path.get_file()) != OK:
+		DirAccess.remove_absolute(path)
+		if DirAccess.rename_absolute(tmp, path) != OK:
+			push_warning("GameManager: Profil yerine konamadı.")
+			return false
+	return true
+
+
+## Bir son bitirildi (rozet). İlk kez ise true döner. Kötü sondan sonra bir sonraki oyunda melek "yine mi sen?" der.
+func unlock_ending(id: String) -> bool:
+	if not StoryData.ENDINGS.has(id):
+		return false
+	var endings: Dictionary = profile["endings"]
+	var is_new := not endings.has(id)
+	if is_new:
+		endings[id] = {"count": 1, "first": Time.get_datetime_string_from_system(false, true)}
+	else:
+		endings[id]["count"] = int(endings[id]["count"]) + 1
+	if id == "fall":
+		profile["again"] = true
+	save_profile()
+	return is_new
+
+
+func has_ending(id: String) -> bool:
+	return (profile.get("endings", {}) as Dictionary).has(id)
+
+
+## Bitirilen sonlar, StoryData.ENDING_ORDER sırasıyla
+func earned_endings() -> Array:
+	var out := []
+	for id: String in StoryData.ENDING_ORDER:
+		if has_ending(id):
+			out.append(id)
+	return out
+
+
+## Meleğin "yine mi sen?" cümlesi bir kez söylenir (kötü sondan sonraki ilk oyun)
+func consume_again() -> bool:
+	if not bool(profile.get("again", false)):
+		return false
+	profile["again"] = false
+	save_profile()
+	return true
+
+
+## Tüm rozetleri sil (hata ayıklama ve testler)
+func reset_profile() -> void:
+	profile = blank_profile()
+	if FileAccess.file_exists(profile_path()):
+		DirAccess.remove_absolute(profile_path())
 
 
 # ── Sahne Geçişi ─────────────────────────────────────────────────────

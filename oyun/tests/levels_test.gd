@@ -88,6 +88,7 @@ func _run() -> void:
 		await _test_transitions()
 	release_all()
 	gm.delete_save()
+	gm.reset_profile()
 	print("\nSONUÇ: %d geçti, %d kaldı" % [_pass, _fail])
 	for f in _fails:
 		print("  kalan: ", f)
@@ -726,25 +727,61 @@ func _quests_level_3() -> void:
 	await put_at(Vector2(214 * TILE, 26 * TILE - 25))
 	await frames(150)
 	check("L3: ruh kapı adasına kadar geldi", lv._spirit_follower.global_position.distance_to(p.global_position) < 300.0)
-	# Kapıya yürü (rota botu konuşmaları kapattığı için burada düz yürünür)
+	# Kapıya yürü (rota botu konuşmaları kapattığı için burada düz yürünür).
+	# Kapıya varınca level sonu başlatır ve sahne bir sonraki karede değişir: durumu o anda yakala.
+	var snap := {}
+	flow.ending_started.connect(func(eid: String) -> void:
+		snap["id"] = eid
+		snap["main"] = q.state("main")
+		snap["spirit"] = q.state("spirit")
+		snap["story"] = flow.story.duplicate())
 	Input.action_press("move_right")
 	var ok := false
 	for i in 600:
-		ok = ok or p.global_position.x > 221 * TILE
-		if lv.dialogue.active:
-			await finish()
-		if lv.finished:
+		ok = ok or (is_instance_valid(p) and p.global_position.x > 221 * TILE)
+		if snap.has("id"):
 			break
+		if is_instance_valid(lv) and lv.dialogue.active:
+			await finish()
 		await frames(1)
 	release_all()
-	check("L3: kapıya varıldı, ruh yükseldi", flow.story["spirit"] == "helped" and q.state("spirit") == QuestLog.DONE, ok)
-	check("L3: ana quest tamam, 'To be continued'", q.state("main") == QuestLog.DONE and lv.hud._center.visible
-			and "continued" in lv.hud._center.text)
+	check("L3: kapıya varıldı, ruh yükseldi", snap.get("story", {}).get("spirit", "") == "helped" and snap.get("spirit", "") == QuestLog.DONE, snap)
+	var helped := 0
+	for k in ["child", "climber", "spirit"]:
+		helped += 1 if snap.get("story", {}).get(k, "") == "helped" else 0
+	check("L3: ana quest tamam, yardıma göre son seçildi (%d yardım -> %s)" % [helped, StoryData.ending_id(helped)],
+			snap.get("main", "") == QuestLog.DONE and snap.get("id", "") == StoryData.ending_id(helped), snap)
+	for i in 300:
+		if current_scene and current_scene.scene_file_path == "res://scenes/cutscenes/ending.tscn":
+			break
+		await process_frame
+	check("L3: kapıdan sonra son sahnesi açıldı", current_scene.scene_file_path == "res://scenes/cutscenes/ending.tscn"
+			and flow.pending_cutscene == "ending_" + snap.get("id", ""), current_scene.scene_file_path)
+	# Esc ile atla -> bitiş kartı -> bir tuşla ana menü
+	var ev := InputEventAction.new()
+	ev.action = "pause"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	for i in 600:
+		if current_scene.get("_card_open") == true:
+			break
+		await process_frame
+	check("L3: bitiş kartı açıldı", current_scene.get("_card_open") == true)
+	var card := current_scene
+	for i in 600:   # kartın kendi sayacı dolsun (kart ilk anlarda tuşları yok sayar)
+		if card._card_t > 1.8:
+			break
+		await process_frame
+	var kev := InputEventKey.new()
+	kev.keycode = KEY_SPACE
+	kev.physical_keycode = KEY_SPACE
+	kev.pressed = true
+	Input.parse_input_event(kev)
 	for i in 600:
 		if current_scene and current_scene.scene_file_path == "res://scenes/ui/main_menu.tscn":
 			break
 		await process_frame
-	check("L3: kapıdan sonra ana menüye dönüldü (sonrası yok)",
+	check("L3: bitiş kartından sonra ana menüye dönüldü",
 			current_scene.scene_file_path == "res://scenes/ui/main_menu.tscn", current_scene.scene_file_path)
 
 
@@ -927,7 +964,10 @@ func _test_transitions() -> void:
 	check("cutscene sonuna kadar oynayıp Level 3'e geçti", reached)
 	await frames(20)
 	check("dağcı 'skipped' olarak kaydedildi", flow.story.get("climber") == "skipped", flow.story)
+	var started := []
+	flow.ending_started.connect(func(eid: String) -> void: started.append(eid))
 	current_scene.complete()
 	await frames(30)
-	check("son level complete(): başka bir yere gitmiyor (Gate sonrası yok)",
-			current_scene.scene_file_path == LEVELS[2], current_scene.scene_file_path)
+	check("son level complete(): Level 3 bitince yardım sayısına göre son başlar",
+			started == [StoryData.ending_id(flow.helped_count())] and current_scene.scene_file_path == flow.ENDING_SCENE,
+			[started, current_scene.scene_file_path])
