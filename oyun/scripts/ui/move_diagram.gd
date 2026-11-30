@@ -19,8 +19,12 @@ var dim := false:
 	set(v):
 		dim = v
 		queue_redraw()
+		if _back:
+			_back.queue_redraw()
 
 var _t := 0.0
+var _back: PaintLayer                   ## Zemin, sahne ve kesikli yol: yolcu hareket ederken değişmez, ayrı katmanda önbellekte kalır
+var _event_was_on := false
 var _path := PackedVector2Array()
 var _marks: Array = []                ## [{"s": 0..1, "action": "jump"}]
 var _tex: Texture2D
@@ -31,12 +35,30 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(360, 130)
 	clip_contents = true
 	_tex = EditorPreview.texture_for("player")
+	_back = PaintLayer.new(_draw_back)
+	_back.show_behind_parent = true   # yolcunun arkasında
+	add_child(_back)
 	_rebuild()
 
 
 func _process(delta: float) -> void:
 	_t = fmod(_t + delta, LOOP)
+	# Zemin katmanı sadece sahne değişince (vuruş yıldızı, konuşma balonu) ya da yıldız dönerken yenilenir
+	var ev := _event_on()
+	if ev != _event_was_on or (ev and move == "pound"):
+		_back.queue_redraw()
+	_event_was_on = ev
 	queue_redraw()
+
+
+## Sahnede zamana bağlı beliren bir şey var mı (vuruş yıldızı / konuşma balonu)
+func _event_on() -> bool:
+	match move:
+		"pound":
+			return _progress() > 0.85
+		"interact":
+			return _progress() > 0.95 or _t / LOOP > MOVE_PART
+	return false
 
 
 # =====================================================================
@@ -128,6 +150,8 @@ func _rebuild() -> void:
 	var sp := spec(move)
 	_path = sp["path"]
 	_marks = sp["marks"]
+	if _back:
+		_back.queue_redraw()
 
 
 ## Birim kare -> çizim alanı: yolun üstünde yolcu için pay bırakır (yolcu çerçeveden taşmasın)
@@ -163,24 +187,25 @@ func _progress() -> float:
 func _draw() -> void:
 	if _path.is_empty():
 		return
-	var s := size
+	# Yolcu (zemin ve kesikli yol _back katmanında)
+	var prog := _progress()
+	_draw_traveler(_pos_at(prog), prog)
+
+
+## Zemin + sahne + kesikli yol (yolcunun arkasında)
+func _draw_back(ci: CanvasItem, s: Vector2) -> void:
+	if _path.is_empty():
+		return
 	var ink := Color(Doodle.INK, 0.5 if dim else 1.0)
-	var soft := Color(Doodle.INK, 0.22)
 	var sd := hash(move)
-	# Zemin ve hareketin kendine özgü sahnesi
-	_props(s, ink, sd)
-	# Kesikli yol
+	_props(ci, s, ink, sd)
 	var pts := PackedVector2Array()
 	for p in _path:
 		pts.append(p * s)
-	_dashed(pts, Color(Doodle.CORAL, 0.75 if not dim else 0.35), 3.2)
-	# Yolcu
-	var prog := _progress()
-	var pos := _pos_at(prog)
-	_draw_traveler(pos, prog)
+	_dashed(ci, pts, Color(Doodle.CORAL, 0.75 if not dim else 0.35), 3.2)
 
 
-func _dashed(pts: PackedVector2Array, color: Color, width: float) -> void:
+func _dashed(ci: CanvasItem, pts: PackedVector2Array, color: Color, width: float) -> void:
 	var dash := 12.0
 	var gap := 9.0
 	var carry := 0.0
@@ -194,7 +219,7 @@ func _dashed(pts: PackedVector2Array, color: Color, width: float) -> void:
 			var run := (dash if on else gap) - carry
 			var e := minf(d + run, seg)
 			if on:
-				Doodle.stroke(self, PackedVector2Array([a.lerp(b, d / seg), a.lerp(b, e / seg)]), color, width)
+				Doodle.stroke(ci, PackedVector2Array([a.lerp(b, d / seg), a.lerp(b, e / seg)]), color, width)
 			carry += e - d
 			d = e
 			if carry >= (dash if on else gap) - 0.001:
@@ -223,10 +248,10 @@ func _draw_traveler(pos: Vector2, prog: float) -> void:
 	draw_texture_rect(_tex, r, false, Color(1, 1, 1, 0.55 if dim else 1.0))
 
 
-func _props(s: Vector2, ink: Color, sd: int) -> void:
+func _props(ci: CanvasItem, s: Vector2, ink: Color, sd: int) -> void:
 	var gy := s.y * 0.8
 	var ground := func(x0: float, x1: float, y: float) -> void:
-		Doodle.stroke(self, Doodle.line_points(Vector2(s.x * x0, y), Vector2(s.x * x1, y), 1.3, sd), ink, 3.0)
+		Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * x0, y), Vector2(s.x * x1, y), 1.3, sd), ink, 3.0)
 	match move:
 		"walk", "jump", "double_jump", "slide", "interact":
 			ground.call(0.04, 0.96, gy)
@@ -234,52 +259,52 @@ func _props(s: Vector2, ink: Color, sd: int) -> void:
 			ground.call(0.04, 0.96, gy)
 			for i in 4:  # hız çizgileri
 				var y := s.y * (0.4 + 0.1 * i)
-				Doodle.stroke(self, Doodle.line_points(Vector2(s.x * 0.05, y), Vector2(s.x * 0.22, y), 1.0, sd + i), Color(Doodle.SKY, 0.8), 3.0)
+				Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * 0.05, y), Vector2(s.x * 0.22, y), 1.0, sd + i), Color(Doodle.SKY, 0.8), 3.0)
 		"glide":
 			ground.call(0.04, 0.96, s.y * 0.86)
 			# Karşılaştırma: süzülmeden düşüş (dik, soluk)
-			Doodle.stroke(self, PackedVector2Array([Vector2(s.x * 0.1, s.y * 0.18), Vector2(s.x * 0.18, s.y * 0.84)]),
+			Doodle.stroke(ci, PackedVector2Array([Vector2(s.x * 0.1, s.y * 0.18), Vector2(s.x * 0.18, s.y * 0.84)]),
 					Color(Doodle.INK, 0.2), 2.5)
-			Doodle.stroke(self, Doodle.line_points(Vector2(s.x * 0.04, s.y * 0.14), Vector2(s.x * 0.2, s.y * 0.14), 1.0, sd), ink, 3.0)
+			Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * 0.04, s.y * 0.14), Vector2(s.x * 0.2, s.y * 0.14), 1.0, sd), ink, 3.0)
 		"updraft":
 			ground.call(0.3, 0.7, s.y * 0.9)
 			for i in 3:  # yükselen rüzgar okları
 				var x := s.x * (0.28 + 0.22 * i)
-				Doodle.stroke(self, Doodle.squiggle(Vector2(x, s.y * 0.8), Vector2(x, s.y * 0.22), 3.0, 30.0), Color(Doodle.SKY, 0.8), 3.0)
-				Doodle.stroke(self, PackedVector2Array([Vector2(x - 7, s.y * 0.3), Vector2(x, s.y * 0.2), Vector2(x + 7, s.y * 0.3)]), Color(Doodle.SKY, 0.8), 3.0)
+				Doodle.stroke(ci, Doodle.squiggle(Vector2(x, s.y * 0.8), Vector2(x, s.y * 0.22), 3.0, 30.0), Color(Doodle.SKY, 0.8), 3.0)
+				Doodle.stroke(ci, PackedVector2Array([Vector2(x - 7, s.y * 0.3), Vector2(x, s.y * 0.2), Vector2(x + 7, s.y * 0.3)]), Color(Doodle.SKY, 0.8), 3.0)
 		"wall_jump":
-			Doodle.stroke(self, Doodle.line_points(Vector2(s.x * 0.2, s.y * 0.04), Vector2(s.x * 0.2, s.y * 0.9), 1.3, sd), ink, 4.0)
+			Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * 0.2, s.y * 0.04), Vector2(s.x * 0.2, s.y * 0.9), 1.3, sd), ink, 4.0)
 			for i in 7:  # taş doku çizgileri
 				var y := s.y * (0.1 + 0.12 * i)
-				Doodle.stroke(self, PackedVector2Array([Vector2(s.x * 0.12, y), Vector2(s.x * 0.18, y + 6)]), Color(ink, 0.4), 2.5)
+				Doodle.stroke(ci, PackedVector2Array([Vector2(s.x * 0.12, y), Vector2(s.x * 0.18, y + 6)]), Color(ink, 0.4), 2.5)
 			ground.call(0.04, 0.96, s.y * 0.9)
 		"pound":
 			ground.call(0.04, 0.96, s.y * 0.8)
 			if _progress() > 0.85:  # çarpma yıldızı
-				Doodle.fill(self, Doodle.star_points(Vector2(s.x * 0.5, s.y * 0.78), 26.0, 10.0, 8, _t * 3.0, 1.0, sd), Doodle.SUN_LIGHT)
+				Doodle.fill(ci, Doodle.star_points(Vector2(s.x * 0.5, s.y * 0.78), 26.0, 10.0, 8, _t * 3.0, 1.0, sd), Doodle.SUN_LIGHT)
 			# Kırılacak blok
 			var blk := Rect2(s.x * 0.62, s.y * 0.68, 46, 34)
-			Doodle.stroke(self, Doodle.stroke_loop(Doodle.box_points(blk, 4.0, 0.6, sd)), ink, 3.0)
-			Doodle.stroke(self, PackedVector2Array([blk.position + Vector2(10, 0), blk.position + Vector2(22, 16), blk.position + Vector2(16, 34)]), Color(ink, 0.6), 2.5)
+			Doodle.stroke(ci, Doodle.stroke_loop(Doodle.box_points(blk, 4.0, 0.6, sd)), ink, 3.0)
+			Doodle.stroke(ci, PackedVector2Array([blk.position + Vector2(10, 0), blk.position + Vector2(22, 16), blk.position + Vector2(16, 34)]), Color(ink, 0.6), 2.5)
 		"drop":
-			Doodle.stroke(self, Doodle.line_points(Vector2(s.x * 0.25, s.y * 0.5), Vector2(s.x * 0.75, s.y * 0.5), 1.0, sd), ink, 6.0)
-			Doodle.stroke(self, Doodle.line_points(Vector2(s.x * 0.25, s.y * 0.5), Vector2(s.x * 0.75, s.y * 0.5), 1.0, sd + 3), Doodle.SUN, 2.5)
+			Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * 0.25, s.y * 0.5), Vector2(s.x * 0.75, s.y * 0.5), 1.0, sd), ink, 6.0)
+			Doodle.stroke(ci, Doodle.line_points(Vector2(s.x * 0.25, s.y * 0.5), Vector2(s.x * 0.75, s.y * 0.5), 1.0, sd + 3), Doodle.SUN, 2.5)
 			ground.call(0.04, 0.96, s.y * 0.9)
 	if move == "slide":
 		# Alçak tavan
 		var ceil := Rect2(s.x * 0.4, s.y * 0.3, s.x * 0.26, s.y * 0.3)
-		Doodle.fill(self, Doodle.box_points(ceil, 6.0, 0.7, sd), Color(Doodle.PAPER_DARK, 0.9))
-		Doodle.stroke(self, Doodle.stroke_loop(Doodle.box_points(ceil, 6.0, 0.7, sd)), ink, 3.0)
+		Doodle.fill(ci, Doodle.box_points(ceil, 6.0, 0.7, sd), Color(Doodle.PAPER_DARK, 0.9))
+		Doodle.stroke(ci, Doodle.stroke_loop(Doodle.box_points(ceil, 6.0, 0.7, sd)), ink, 3.0)
 	if move == "interact":
 		# Konuşulacak kişi ve konuşma balonu
 		var npc := Vector2(s.x * 0.74, gy)
-		Doodle.fill(self, Doodle.circle_points(npc + Vector2(0, -34), Vector2(14, 16), 0.6, 5, 14, 1.0), Doodle.LILAC)
-		Doodle.stroke(self, Doodle.circle_points(npc + Vector2(0, -34), Vector2(14, 16), 0.6, 5, 14), ink, 3.0)
-		Doodle.stroke(self, PackedVector2Array([npc + Vector2(0, -18), npc + Vector2(0, 0)]), ink, 4.0)
+		Doodle.fill(ci, Doodle.circle_points(npc + Vector2(0, -34), Vector2(14, 16), 0.6, 5, 14, 1.0), Doodle.LILAC)
+		Doodle.stroke(ci, Doodle.circle_points(npc + Vector2(0, -34), Vector2(14, 16), 0.6, 5, 14), ink, 3.0)
+		Doodle.stroke(ci, PackedVector2Array([npc + Vector2(0, -18), npc + Vector2(0, 0)]), ink, 4.0)
 		if _progress() > 0.95 or _t / LOOP > MOVE_PART:
 			var bub := Rect2(s.x * 0.5, s.y * 0.1, s.x * 0.34, 44)
 			var bp := Doodle.box_points(bub, 14.0, 0.8, sd)
-			Doodle.fill(self, bp, Doodle.PAPER)
-			Doodle.stroke(self, Doodle.stroke_loop(bp), ink, 3.0)
+			Doodle.fill(ci, bp, Doodle.PAPER)
+			Doodle.stroke(ci, Doodle.stroke_loop(bp), ink, 3.0)
 			for i in 3:
-				Doodle.fill(self, Doodle.circle_points(bub.position + Vector2(bub.size.x * (0.3 + 0.2 * i), 22), Vector2.ONE * 3.5, 0.0, i, 8, 1.0), ink)
+				Doodle.fill(ci, Doodle.circle_points(bub.position + Vector2(bub.size.x * (0.3 + 0.2 * i), 22), Vector2.ONE * 3.5, 0.0, i, 8, 1.0), ink)

@@ -10,7 +10,12 @@ extends Control
 @export var horizon := true          ## Altta dağ ve ağaç çizimleri
 @export var shooting_stars := true
 
+const STAR_STEP := 1.0 / 20.0       ## Yıldız parıltısı saniyede 20 kez yenilenir (web'de GDScript yavaş)
+
 var _stars: Array = []                ## [pozisyon (0-1), boyut, faz, hız, tür]
+var _star_acc := 0.0
+var _shooter: Control                 ## Kayan ışık katmanı: sadece ışık görünürken yenilenir
+var _shooter_was_on := false
 var _shoot_t := 2.0                   ## Bir sonraki kayan ışığa kalan süre
 var _shoot := {}                      ## Aktif kayan ışık: {p, v, life}
 var _t := 0.0
@@ -24,6 +29,11 @@ func _ready() -> void:
 	for i in star_count:
 		_stars.append([Vector2(_rng.randf(), _rng.randf() * (0.7 if horizon else 1.0)),
 				_rng.randf_range(0.6, 1.5), _rng.randf() * TAU, _rng.randf_range(0.8, 2.2), _rng.randi() % 3])
+	if shooting_stars:
+		_shooter = PaintLayer.new(_draw_shooter)
+		add_child(_shooter)
+	if horizon:  # dağ ve çamlar hareket etmez: katman sadece boyut değişince yeniden çizilir
+		add_child(PaintLayer.new(_draw_horizon))
 
 
 func _process(delta: float) -> void:
@@ -39,7 +49,14 @@ func _process(delta: float) -> void:
 			_shoot["life"] -= delta
 			if _shoot["life"] <= 0.0:
 				_shoot = {}
-	queue_redraw()
+		var on := not _shoot.is_empty()
+		if on or _shooter_was_on:
+			_shooter.queue_redraw()
+		_shooter_was_on = on
+	_star_acc += delta
+	if _star_acc >= STAR_STEP:
+		_star_acc = 0.0
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -60,20 +77,28 @@ func _draw() -> void:
 			_:  # artı
 				Doodle.stroke(self, PackedVector2Array([p + Vector2(-r, 0), p + Vector2(r, 0)]), col, 2.2)
 				Doodle.stroke(self, PackedVector2Array([p + Vector2(0, -r), p + Vector2(0, r)]), col, 2.2)
-	if not _shoot.is_empty():
-		var head: Vector2 = _shoot["p"]
-		var back: Vector2 = -(_shoot["v"] as Vector2).normalized()
-		var fade := clampf(_shoot["life"] / 1.2, 0.0, 1.0)
-		Doodle.stroke(self, Doodle.squiggle(head, head + back * 150.0, 5.0, 26.0), Color(Doodle.SUN_LIGHT, fade * 0.8), 3.0)
-		Doodle.fill(self, Doodle.star_points(head, 17.0, 5.0, 4, _t * 2.0), Color(Doodle.SUN_LIGHT, fade))
-	if horizon:
-		_hills(s, 0.80, 0.07, 5.0, Color("2b2358"), Color("6a5fb0"))
-		_hills(s, 0.88, 0.05, 9.0, Color("211a47"), Color("5a4f9c"))
-		_trees(s, Color("181336"), Color("5a4f9c"))
+
+
+## Kayan ışık (yıldızların üstünde, tepelerin altında)
+func _draw_shooter(ci: CanvasItem, _s: Vector2) -> void:
+	if _shoot.is_empty():
+		return
+	var head: Vector2 = _shoot["p"]
+	var back: Vector2 = -(_shoot["v"] as Vector2).normalized()
+	var fade := clampf(_shoot["life"] / 1.2, 0.0, 1.0)
+	Doodle.stroke(ci, Doodle.squiggle(head, head + back * 150.0, 5.0, 26.0), Color(Doodle.SUN_LIGHT, fade * 0.8), 3.0)
+	Doodle.fill(ci, Doodle.star_points(head, 17.0, 5.0, 4, _t * 2.0), Color(Doodle.SUN_LIGHT, fade))
+
+
+## Ufuk: karalama tepeler ve çamlar (sabit; bir kez çizilir)
+func _draw_horizon(ci: CanvasItem, s: Vector2) -> void:
+	_hills(ci, s, 0.80, 0.07, 5.0, Color("2b2358"), Color("6a5fb0"))
+	_hills(ci, s, 0.88, 0.05, 9.0, Color("211a47"), Color("5a4f9c"))
+	_trees(ci, s, Color("181336"), Color("5a4f9c"))
 
 
 ## Yumuşak tepeler: dolgu + üstünde karalama çizgi
-func _hills(s: Vector2, base: float, amp: float, freq: float, c: Color, line: Color) -> void:
+func _hills(ci: CanvasItem, s: Vector2, base: float, amp: float, freq: float, c: Color, line: Color) -> void:
 	var top_pts := PackedVector2Array()
 	var step := 16.0
 	var x := -step
@@ -84,13 +109,13 @@ func _hills(s: Vector2, base: float, amp: float, freq: float, c: Color, line: Co
 	var poly := top_pts.duplicate()
 	poly.append(Vector2(s.x + step, s.y))
 	poly.append(Vector2(-step, s.y))
-	Doodle.fill(self, poly, c)
-	Doodle.stroke(self, top_pts, line, 2.6, false)
+	Doodle.fill(ci, poly, c)
+	Doodle.stroke(ci, top_pts, line, 2.6, false)
 
 
 ## Çam çizimleri: iç içe üçgenler, açık renk kenarlı
-func _trees(s: Vector2, c: Color, line: Color) -> void:
-	Doodle.fill(self, PackedVector2Array([Vector2(0, s.y * 0.93), Vector2(s.x, s.y * 0.93), Vector2(s.x, s.y), Vector2(0, s.y)]), c)
+func _trees(ci: CanvasItem, s: Vector2, c: Color, line: Color) -> void:
+	Doodle.fill(ci, PackedVector2Array([Vector2(0, s.y * 0.93), Vector2(s.x, s.y * 0.93), Vector2(s.x, s.y), Vector2(0, s.y)]), c)
 	var r := RandomNumberGenerator.new()
 	r.seed = 3
 	var x := -10.0
@@ -103,7 +128,7 @@ func _trees(s: Vector2, c: Color, line: Color) -> void:
 			var ty := base_y - h * (i / float(tiers)) * 0.8
 			var tw := w * (1.0 - i / float(tiers + 1))
 			var tri := PackedVector2Array([Vector2(x - tw, ty), Vector2(x + tw, ty), Vector2(x, ty - h * 0.5)])
-			Doodle.fill(self, tri, c)
+			Doodle.fill(ci, tri, c)
 			tri.append(tri[0])
-			Doodle.stroke(self, tri, line, 2.2, false)
+			Doodle.stroke(ci, tri, line, 2.2, false)
 		x += r.randf_range(30.0, 80.0)
