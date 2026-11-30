@@ -5,6 +5,7 @@ extends SceneTree
 ##   save     : kontrol noktasında kaydet, Continue / Load Checkpoint ile devam, bozuk kayıt, debug atlamada kayıt yok
 ##   debug    : DebugTools (ışınlanma, ölümsüzlük, uçma, yetenek, level atlama, hız)
 ##   style    : Squiggle + doodle tema, "Squiggly UI" ayarı
+##   effects  : yetenek efektleri (halka, parçacık, afterimage, smear, kanat, ışık sütunu, rüzgar shader'ı)
 ## Çalıştırma (oyun/ klasöründen):
 ##   godot --headless --path . -s res://tests/features_test.gd            (hepsi)
 ##   godot --headless --path . -s res://tests/features_test.gd -- save    (sadece kayıt)
@@ -123,6 +124,9 @@ func _run() -> void:
 	if all or "world" in only:
 		print("== Dünya: paralaks, ağaç evleri, bulut rafları, sadeleştirme")
 		await _test_world()
+	if all or "effects" in only:
+		print("== Yetenek efektleri")
+		await _test_effects()
 	release_all()
 	Engine.time_scale = 1.0
 	gm.delete_save()
@@ -959,3 +963,216 @@ func _test_world() -> void:
 	check("cutscene: basamak zıplama yardımcısı var", cut.has_method("_hop"))
 	flow.start_new_game()
 	await _level_ready(LEVELS[0])
+
+
+# =====================================================================
+# Yetenek efektleri
+# =====================================================================
+
+## Levelde (oyuncunun kardeşi olarak) şu shader'ı kullanan düğüm sayısı
+func _shader_nodes(shader_name: String) -> int:
+	var n := 0
+	for c in lv.get_children():
+		var m = c.get("material")
+		if m is ShaderMaterial and m.shader != null and m.shader.resource_path.ends_with(shader_name):
+			n += 1
+	return n
+
+
+func _particle_bursts() -> int:
+	var n := 0
+	for c in lv.get_children():
+		if c is CPUParticles2D and c.one_shot:
+			n += 1
+	return n
+
+
+func _sprite_shader() -> String:
+	var m = p.sprite().material
+	return (m as ShaderMaterial).shader.resource_path.get_file() if m is ShaderMaterial else ""
+
+
+func _test_effects() -> void:
+	await open_level(LEVELS[0], true, Abilities.UNLOCKABLE)
+	var fx := p.get_node_or_null("FX") as PlayerFX
+	check("efekt: oyuncuda PlayerFX var", fx != null)
+	if fx == null:
+		return
+	var ground := p.global_position
+	await frames(30)
+	check("efekt: kanatlar başta gizli", not fx._wing_near.visible and not fx._wing_far.visible)
+	check("efekt: kanat dokusu çizildi", Fx.wing().get_size().x > 10)
+	check("efekt: parçacık dokuları çizildi", Fx.feather().get_size() == Vector2(7, 13) and Fx.puff().get_size() == Vector2(5, 5))
+
+	# --- Sola bakınca sprite aynalanır (flip_h yerine ölçek: smear shader'ı flip_h ile çalışmaz)
+	Input.action_press("move_left")
+	await frames(8)
+	check("efekt: sola bakınca sprite ölçeği ters", p.sprite().scale.x < 0.0, p.sprite().scale)
+	release_all()
+	Input.action_press("move_right")
+	await frames(12)
+	check("efekt: sağa bakınca sprite ölçeği düz", p.sprite().scale.x > 0.0, p.sprite().scale)
+	release_all()
+	await put_at(ground)
+
+	# --- Zıplama: toz + uzama, sonra normale döner
+	var bursts0 := _particle_bursts()
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	check("efekt: zıplayınca toz patlaması", _particle_bursts() > bursts0)
+	check("efekt: zıplayınca gövde uzar", p.squash.y > 1.05, p.squash)
+	await frames(30)
+	check("efekt: uzama kısa sürede 1'e döner", p.squash.is_equal_approx(Vector2.ONE), p.squash)
+	await put_at(ground)
+
+	# --- Çift zıplama: altın halka + tüy/kıvılcım + kanat çırpma
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	await frames(14)
+	var rings0 := _shader_nodes("fx_ring.gdshader")
+	var bursts1 := _particle_bursts()
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	check("efekt: çift zıplamada halkalar", _shader_nodes("fx_ring.gdshader") >= rings0 + 2, _shader_nodes("fx_ring.gdshader"))
+	check("efekt: çift zıplamada tüy ve kıvılcım", _particle_bursts() >= bursts1 + 2, _particle_bursts())
+	check("efekt: çift zıplamada kanatlar çırpılır", fx._wing_hold > 0.0 and fx._wing_near.visible)
+	await frames(60)
+	await put_at(ground)
+
+	# --- Dash: smear, soluk afterimage'ler, hız çizgileri, halka
+	Input.action_press("move_right")
+	await frames(10)
+	var rings1 := _shader_nodes("fx_ring.gdshader")
+	var ghosts0 := _shader_nodes("fx_pixel_dissolve.gdshader")
+	Input.action_press("dash")
+	await frames(2)
+	Input.action_release("dash")
+	await frames(3)
+	check("efekt: dash sırasında sprite'ta smear shader'ı", _sprite_shader() == "fx_motion_smear.gdshader", _sprite_shader())
+	check("efekt: dash'te afterimage'ler (piksel sönmeli)", _shader_nodes("fx_pixel_dissolve.gdshader") > ghosts0)
+	check("efekt: dash halkası", _shader_nodes("fx_ring.gdshader") > rings1)
+	var smear := p.sprite().material as ShaderMaterial
+	check("efekt: smear hızı oyuncu hızına bağlı", smear != null and (smear.get_shader_parameter("velocity") as Vector2).length() > 100.0)
+	release_all()
+	await frames(40)
+	check("efekt: dash bitince smear kalkar", _sprite_shader() == "", _sprite_shader())
+	await put_at(ground)
+
+	# --- Yere çakılma: yüksekten S; kor izi + smear, çarpınca şok dalgası
+	p.global_position = ground + Vector2(0, -260)
+	p.velocity = Vector2.ZERO
+	p.reset_physics_interpolation()
+	await frames(6)
+	var landed := []
+	p.landed.connect(func(speed: float, pounded: bool) -> void: landed.append([speed, pounded]))
+	Input.action_press("down")
+	await frames(2)
+	Input.action_release("down")
+	await frames(4)
+	check("efekt: çakılırken kor çizgileri", fx._pound_trail.emitting)
+	check("efekt: çakılırken smear + uzamış gövde", _sprite_shader() == "fx_motion_smear.gdshader" and p.squash.y > 1.1, _sprite_shader())
+	var rings2 := _shader_nodes("fx_ring.gdshader")
+	for i in 90:
+		if not landed.is_empty():
+			break
+		await frames(1)
+	check("efekt: çakılma inişi 'landed' ile bildirildi (pounded)", landed.size() == 1 and landed[0][1] == true and landed[0][0] > 600.0, landed)
+	check("efekt: çakılınca şok dalgası halkaları", _shader_nodes("fx_ring.gdshader") >= rings2 + 2, _shader_nodes("fx_ring.gdshader"))
+	check("efekt: çakılınca toz, enkaz ve kıvılcım", _particle_bursts() >= 4, _particle_bursts())
+	await frames(40)
+	check("efekt: çakılma bitince smear kalkar", _sprite_shader() == "", _sprite_shader())
+	await put_at(ground)
+
+	# --- Normal iniş: hıza göre toz
+	for i in 200:   # önceki patlamaların süresi dolsun
+		if _particle_bursts() == 0:
+			break
+		await frames(1)
+	landed.clear()
+	p.global_position = ground + Vector2(0, -180)
+	p.velocity = Vector2.ZERO
+	p.reset_physics_interpolation()
+	var b2 := _particle_bursts()
+	for i in 90:
+		if not landed.is_empty():
+			break
+		await frames(1)
+	check("efekt: düşünce iniş bildirilir (pounded değil)", landed.size() == 1 and landed[0][1] == false, landed)
+	check("efekt: inişte toz", _particle_bursts() > b2)
+	await frames(30)
+	await put_at(ground)
+
+	# --- Süzülme: kanatlar açılır, hava çizgileri
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	await frames(30)
+	Input.action_press("jump")
+	await frames(35)
+	check("efekt: süzülürken kanatlar açık", p.is_gliding() and fx._wing_amount > 0.8 and fx._wing_near.visible, [p.is_gliding(), fx._wing_amount])
+	check("efekt: süzülürken hava çizgileri", fx._glide_streaks.emitting)
+	release_all()
+	await frames(60)
+	check("efekt: yere inince kanatlar kapanır", fx._wing_amount < 0.05 and not fx._wing_near.visible, fx._wing_amount)
+	await put_at(ground)
+
+	# --- Kayma: toz izi + smear
+	Input.action_press("move_right")
+	await frames(12)
+	Input.action_press("down")
+	await frames(2)
+	Input.action_release("down")
+	await frames(6)
+	check("efekt: kayarken toz izi", fx._slide_dust.emitting)
+	check("efekt: kayarken smear", _sprite_shader() == "fx_motion_smear.gdshader", _sprite_shader())
+	release_all()
+	await frames(60)
+	check("efekt: kayma bitince smear kalkar", _sprite_shader() == "", _sprite_shader())
+
+	# --- Tüy alınca: ışık sütunu + halka
+	await open_level(LEVELS[0], true, [])
+	var feather: Node = null
+	for f in get_nodes_in_group("feathers"):
+		feather = f
+		break
+	check("efekt: 1. levelde tüy var", feather != null)
+	if feather != null:
+		var ents := feather.get_parent()
+		await put_at(feather.global_position)
+		await frames(10)
+		var pillars := 0
+		for c in ents.get_children():
+			if c is ColorRect and c.material is ShaderMaterial and (c.material as ShaderMaterial).shader.resource_path.ends_with("fx_light_pillar.gdshader"):
+				pillars += 1
+		check("efekt: tüy alınınca ışık sütunu", pillars >= 1, pillars)
+
+	# --- Yukarı akım: 3. levelde rüzgar sütunu + ışık sütunu aurası
+	await open_level(LEVELS[2], true, Abilities.UNLOCKABLE)
+	fx = p.get_node("FX") as PlayerFX
+	var zone: Area2D = null
+	for n in lv.find_children("*", "Area2D", true, false):
+		var fv = n.get("force")
+		if fv != null and fv.y < 0.0:
+			zone = n
+			break
+	check("efekt: 3. levelde yukarı akım bölgesi var", zone != null)
+	if zone != null:
+		var wind_rect: ColorRect = null
+		for c in zone.get_children():
+			if c is ColorRect:
+				wind_rect = c
+		check("efekt: rüzgar bölgesi fx_wind shader'ı kullanır", wind_rect != null and wind_rect.material is ShaderMaterial
+				and (wind_rect.material as ShaderMaterial).shader.resource_path.ends_with("fx_wind.gdshader"))
+		await put_at(zone.global_position + Vector2(zone.size.x / 2.0, zone.size.y - 80.0))
+		Input.action_press("jump")
+		await frames(40)
+		check("efekt: yukarı akımda yükselirken", p.riding_updraft(), p.riding_updraft())
+		check("efekt: yukarı akım ışık sütunu açık", fx._aura.visible and fx._aura.modulate.a > 0.5, [fx._aura.visible, fx._aura.modulate.a])
+		check("efekt: yukarı akım kıvılcımları", fx._updraft_sparks.emitting)
+		release_all()
+		await put_at(zone.global_position + Vector2(-400, 0))
+		await frames(30)
+		check("efekt: akımdan çıkınca ışık sütunu söner", not fx._aura.visible or fx._aura.modulate.a < 0.1, fx._aura.modulate.a)

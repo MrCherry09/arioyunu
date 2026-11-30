@@ -77,6 +77,12 @@ func _on_body_entered(body: Node2D) -> void:
 	set_deferred("monitoring", false)
 	Sfx.play("unlock")
 	collected.emit(self)
+	# Alınınca bir ışık sütunu yükselir ve altında altın bir halka açılır (shader'lar: bkz. Fx)
+	var world := get_parent()
+	if world:
+		var base := global_position + Vector2(0, 50)
+		Fx.pillar_burst(world, base, Color(1.0, 0.78, 0.32), Color(1.0, 0.97, 0.86))
+		Fx.ring(world, base, Color(1.0, 0.9, 0.55), 300.0, 0.8, 0.3, 0.2, 1)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(self, "position:y", position.y - 60.0, 0.5).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "modulate:a", 0.0, 0.5)

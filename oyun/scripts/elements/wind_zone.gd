@@ -3,6 +3,8 @@ extends Area2D
 ## İçindeki karakteri sürekli iten rüzgar bölgesi. Orijin sol üst.
 ## Yukarı akım (force.y < 0) süzülürken daha güçlü etki eder.
 
+const WIND_SHADER := preload("res://assets/shaders/fx_wind.gdshader")
+
 @export var size := Vector2(200, 400):
 	set(v):
 		size = v
@@ -17,17 +19,23 @@ func _ready() -> void:
 	if EditorPreview.setup(self):
 		return
 	collision_layer = 0
+	# Akış yönünde kayan ince çizgiler (fx_wind shader'ı: ekranı okumaz, web'de de ucuz)
 	var bg := ColorRect.new()
 	bg.size = size
-	bg.color = Color(0.6, 0.85, 1.0, 0.12)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = WIND_SHADER
+	m.set_shader_parameter("flow", force.normalized() if force.length() > 0.0 else Vector2.UP)
+	m.set_shader_parameter("speed", clampf(force.length() / 600.0, 0.5, 2.0))
+	m.set_shader_parameter("rect_size", size)
+	bg.material = m
 	add_child(bg)
 
 	var p := CPUParticles2D.new()
 	p.position = size / 2.0
 	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	p.emission_rect_extents = size / 2.0
-	p.amount = int(clampf(size.x * size.y / 2500.0, 8, 120))
+	p.amount = int(clampf(size.x * size.y / 7000.0, 6, 40))
 	p.lifetime = 0.8
 	p.gravity = Vector2.ZERO
 	p.direction = force.normalized()

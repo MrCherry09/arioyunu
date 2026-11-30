@@ -54,6 +54,8 @@ signal abilities_changed
 ## Bir hareket gerçekten yapıldı: "jump", "double_jump", "wall_jump", "glide", "updraft", "dash", "slide", "pound", "drop"
 ## (eğitim ipuçları bunu dinler; bkz. TutorialHints)
 signal action_used(id: String)
+## Yere değildi, şimdi değiyor: iniş hızı (px/sn) ve yere çakılırken mi indi (bkz. PlayerFX)
+signal landed(speed: float, pounded: bool)
 
 const COLOR_NORMAL := Color(0.95, 0.55, 0.2)
 const COLOR_DASH := Color(0.45, 0.9, 1.0)
@@ -91,6 +93,12 @@ var _drop_timer := 0.0
 var _floor_body: Object = null
 var _winds: Array[Node] = []
 var _gliding := false
+var _wall_side := 0.0           ## Duvarda kayıyorsak duvarın yönü (-1 sol / 1 sağ), yoksa 0
+var _updraft_on := false        ## Yukarı akımda süzülerek yükseliyoruz
+var _was_floor := false
+
+## Sprite sıkışma/uzama çarpanı (efektler değiştirir, kısa sürede 1'e döner; bkz. PlayerFX)
+var squash := Vector2.ONE
 
 ## Diyalog sırasında true: oyuncu girdileri yok sayılır, karakter yavaşça durur
 var input_locked := false
@@ -126,6 +134,9 @@ func _ready() -> void:
 		set_abilities(Abilities.UNLOCKABLE)
 	_spawn = global_position
 	_make_sprite()
+	var fx := PlayerFX.new()
+	fx.name = "FX"
+	add_child(fx)
 	# Kayarken boyutu değiştireceğiz; sahnedeki paylaşılan şekli bozmamak için kopyala
 	_shape = (_col.shape as RectangleShape2D).duplicate()
 	_col.shape = _shape
@@ -164,6 +175,49 @@ func _max_air_jumps() -> int:
 
 func is_attacking() -> bool:
 	return _dash_timer > 0.0 or _pounding
+
+
+# --- Efektlerin (PlayerFX) okuduğu durum bilgileri ---
+
+func sprite() -> Sprite2D:
+	return _sprite
+
+
+func facing() -> float:
+	return _facing
+
+
+func is_gliding() -> bool:
+	return _gliding
+
+
+func is_sliding() -> bool:
+	return _sliding
+
+
+func is_pounding() -> bool:
+	return _pounding
+
+
+func is_dashing() -> bool:
+	return _dash_timer > 0.0
+
+
+func dash_direction() -> float:
+	return _dash_dir
+
+
+func slide_direction() -> float:
+	return _slide_dir
+
+
+## Duvarda kayıyorsak duvarın yönü (-1 sol / 1 sağ), yoksa 0
+func wall_side() -> float:
+	return _wall_side
+
+
+func riding_updraft() -> bool:
+	return _updraft_on
 
 
 ## Zıplama yastığı / düşman üstü sekmesi. Hava hakları yenilenir.
@@ -213,6 +267,8 @@ func remove_wind(zone: Node) -> void:
 # --- Fizik ---
 
 func _physics_process(delta: float) -> void:
+	_wall_side = 0.0      # efektler için: bu karede ayarlanmazsa yok sayılır
+	_updraft_on = false
 	if noclip:
 		var fly := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("jump", "down"))
 		global_position += fly * (2400.0 if Input.is_action_pressed("dash") else 900.0) * delta
@@ -331,6 +387,8 @@ func _physics_process(delta: float) -> void:
 	var wall_normal := get_wall_normal() if is_on_wall_only() else Vector2.ZERO
 	var wall_sliding := wall_normal != Vector2.ZERO and dir != 0.0 \
 			and signf(dir) == -signf(wall_normal.x) and velocity.y > 0.0
+	if wall_sliding:
+		_wall_side = -signf(wall_normal.x)
 	var wind := _wind_force()
 	# Süzülme: Space basılı ve havada. Zıplamanın tepesine yaklaşınca ya da yukarı akımdayken
 	# başlar; başladıktan sonra Space bırakılana kadar sürer (akım yukarı itse bile kesilmez).
@@ -399,6 +457,7 @@ func _physics_process(delta: float) -> void:
 		_used("glide")
 	if gliding and wind.y < 0.0 and can(Abilities.UPDRAFT):
 		_used("updraft")
+		_updraft_on = true
 	_gliding = gliding
 	var color := COLOR_NORMAL
 	if wall_sliding:
@@ -410,7 +469,11 @@ func _physics_process(delta: float) -> void:
 
 func _finish_move(color: Color) -> void:
 	_update_sprite(color)
+	var fall_speed := velocity.y
 	move_and_slide()
+	if is_on_floor() and not _was_floor and fall_speed > 140.0:
+		landed.emit(fall_speed, _pounding)
+	_was_floor = is_on_floor()
 
 	_floor_body = null
 	for i in get_slide_collision_count():
@@ -475,8 +538,9 @@ func _update_sprite(state_color: Color) -> void:
 	elif absf(velocity.x) > 30.0:
 		key = "walk%d" % ((ms / 110) % 4 + 1)  # 4 kare: adım, geçiş, adım, geçiş
 	_sprite.texture = _frames[key]
-	_sprite.flip_h = _facing < 0.0
-	_sprite.modulate = Color.WHITE if state_color == COLOR_NORMAL else Color.WHITE.lerp(state_color, 0.55)
+	# flip_h yerine ölçeğin işareti: fx_motion_smear shader'ı flip_h ile çalışmaz. squash: sıkışma/uzama (PlayerFX)
+	_sprite.scale = Vector2(PixelArt.PIXEL * squash.x * (-1.0 if _facing < 0.0 else 1.0), PixelArt.PIXEL * squash.y)
+	_sprite.modulate = Color.WHITE if state_color == COLOR_NORMAL else Color.WHITE.lerp(state_color, 0.3)
 
 
 func _wind_force() -> Vector2:
