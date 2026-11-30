@@ -20,6 +20,7 @@ var _sub: Control = null
 var _sub_button: Button = null
 var _feather: DoodleIcon
 var _feather_y := 0.0
+var _badges: Array[EndingBadge] = []   ## Sağ üstteki son rozetleri (StoryData.ENDING_ORDER sırasıyla)
 var _art: TextureRect
 var _hint: HBoxContainer
 var _settings_btn: Button
@@ -133,6 +134,7 @@ Heavens", 92, Doodle.PAPER, 15)
 	_hint.offset_bottom = -14
 	_front.add_child(_hint)
 	_fill_hint()
+	_build_badges()
 
 
 ## Sol kenarda koyu kızıl bir gölge (başlık ve düğmeler resmin üstünde okunsun), altta ince bir şerit
@@ -144,6 +146,48 @@ func _draw_shade(ci: CanvasItem, s: Vector2) -> void:
 	var low := Color(0.13, 0.03, 0.05, 0.5)
 	ci.draw_polygon(PackedVector2Array([Vector2(0, s.y * 0.9), Vector2(s.x, s.y * 0.9), Vector2(s.x, s.y), Vector2(0, s.y)]),
 			PackedColorArray([Color(low, 0.0), Color(low, 0.0), low, low]))
+
+
+## Sağ üstte, oyunun bitirilen sonları için rozetler: kazanılan renkli ve adlı, diğerleri "?" (gizli son)
+func _build_badges() -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	var wrap := VBoxContainer.new()
+	wrap.name = "Badges"
+	wrap.add_theme_constant_override("separation", 2)
+	wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	wrap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	wrap.offset_right = -18
+	wrap.offset_top = 36
+	_front.add_child(wrap)
+
+	var count := 0
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for id: String in StoryData.ENDING_ORDER:
+		var earned: bool = gm != null and gm.has_ending(id)
+		count += 1 if earned else 0
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		var b := EndingBadge.new()
+		b.ending = id
+		b.earned = earned
+		b.custom_minimum_size = Vector2(76, 84)
+		var info: Dictionary = StoryData.ENDINGS[id]
+		if earned:
+			var times: int = int(gm.profile["endings"][id]["count"])
+			b.tooltip_text = "%s: %s\n\"%s\"\nReached %d time%s" % [info["kind"].capitalize(), info["name"], info["line"], times, "" if times == 1 else "s"]
+		else:
+			b.tooltip_text = "A hidden ending. Finish the game to find out."
+		col.add_child(b)
+		var name_l := UiKit.chalk(info["name"] if earned else "???", 15, UiKit.CHALK if earned else UiKit.CHALK_DIM, 5)
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(name_l)
+		row.add_child(col)
+		_badges.append(b)
+	var title := UiKit.chalk("Endings  %d / %d" % [count, StoryData.ENDING_ORDER.size()], 19, UiKit.CHALK, 6)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	wrap.add_child(title)
+	wrap.add_child(row)
 
 
 func _save_info() -> Dictionary:

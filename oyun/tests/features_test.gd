@@ -5,6 +5,9 @@ extends SceneTree
 ##   save     : kontrol noktasında kaydet, Continue / Load Checkpoint ile devam, bozuk kayıt, debug atlamada kayıt yok
 ##   debug    : DebugTools (ışınlanma, ölümsüzlük, uçma, yetenek, level atlama, hız)
 ##   style    : Squiggle + doodle tema, "Squiggly UI" ayarı
+##   endings  : üç son (seçimlere göre), bitiş kartı, kalıcı rozetler, ana menüde rozetler, debug araçları
+##              (-- endings_full: tam oynanış, dakikalar sürer, varsayılan çalıştırmaya dahil değildir)
+##   sprites  : insan şablonları sağa bakar (kod çevirmeleri buna güvenir), meleğin ten rengi
 ##   effects  : yetenek efektleri (halka, parçacık, afterimage, smear, kanat, ışık sütunu, rüzgar shader'ı)
 ## Çalıştırma (oyun/ klasöründen):
 ##   godot --headless --path . -s res://tests/features_test.gd            (hepsi)
@@ -124,12 +127,22 @@ func _run() -> void:
 	if all or "world" in only:
 		print("== Dünya: paralaks, ağaç evleri, bulut rafları, sadeleştirme")
 		await _test_world()
+	if all or "sprites" in only:
+		print("== Sprite yönü ve renk")
+		_test_sprites()
 	if all or "effects" in only:
 		print("== Yetenek efektleri")
 		await _test_effects()
+	if all or "endings" in only:
+		print("== Sonlar ve rozetler")
+		await _test_endings()
+	if "endings_full" in only:
+		print("== Sonlar: tam oynanış")
+		await _test_endings_full()
 	release_all()
 	Engine.time_scale = 1.0
 	gm.delete_save()
+	gm.reset_profile()
 	print("\nSONUÇ: %d geçti, %d kaldı" % [_pass, _fail])
 	for f in _fails:
 		print("  kalan: ", f)
@@ -1084,6 +1097,7 @@ func _test_effects() -> void:
 	check("efekt: çakılınca toz, enkaz ve kıvılcım", _particle_bursts() >= 4, _particle_bursts())
 	await frames(40)
 	check("efekt: çakılma bitince smear kalkar", _sprite_shader() == "", _sprite_shader())
+	check("efekt: çakılınca sprite normal boyuta döner (takılı kalmaz)", p.squash.is_equal_approx(Vector2.ONE) and p.sprite().scale.is_equal_approx(Vector2(3, 3)), [p.squash, p.sprite().scale])
 	await put_at(ground)
 
 	# --- Normal iniş: hıza göre toz
@@ -1176,3 +1190,278 @@ func _test_effects() -> void:
 		await put_at(zone.global_position + Vector2(-400, 0))
 		await frames(30)
 		check("efekt: akımdan çıkınca ışık sütunu söner", not fx._aura.visible or fx._aura.modulate.a < 0.1, fx._aura.modulate.a)
+
+
+# =====================================================================
+# Sonlar ve rozetler
+# =====================================================================
+
+## Esc / Start basışı (Input.action_press olay üretmez; cutscene _unhandled_input dinler)
+func _press_pause() -> void:
+	var ev := InputEventAction.new()
+	ev.action = "pause"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await frames(2)
+
+
+func _scene_is(path: String) -> bool:
+	return current_scene != null and current_scene.scene_file_path == path
+
+
+func _wait_scene(path: String, max_frames := 900) -> void:
+	for i in max_frames:
+		if _scene_is(path):
+			break
+		await process_frame
+	await frames(5)
+
+
+## Sonu başlat, sahneyi biraz oynat, Esc ile atla, bitiş kartını doğrula, bir tuşla menüye dön
+func _run_ending_skip(id: String, award: bool) -> void:
+	flow.play_ending(id, award)
+	await _wait_scene("res://scenes/cutscenes/ending.tscn")
+	check("son: %s sahnesi açıldı" % id, _scene_is("res://scenes/cutscenes/ending.tscn") and flow.pending_cutscene == "ending_" + id)
+	await frames(240)
+	var sc := current_scene
+	check("son: %s: kapı, bekçi ve oyuncu kuruldu" % id, sc._gate != null and sc.get_child_count() > 10, sc.get_child_count())
+	await _press_pause()
+	for i in 400:
+		if sc.get("_card_open") == true:
+			break
+		await process_frame
+	check("son: %s: bitiş kartı açıldı" % id, sc.get("_card_open") == true)
+	var badge: EndingBadge = null
+	for c in sc.find_children("*", "EndingBadge", true, false):
+		badge = c
+	check("son: %s: kartta rozet var" % id, badge != null and badge.ending == id and badge.earned, id)
+	var texts := []
+	for l in sc.find_children("*", "Label", true, false):
+		texts.append((l as Label).text)
+	check("son: %s: kartta adı ve türü yazıyor" % id, StoryData.ENDINGS[id]["name"] in texts and StoryData.ENDINGS[id]["kind"] in texts, texts)
+	if award:
+		check("son: %s: rozet durumu yazıyor (%s)" % [id, "yeni" if flow.ending_is_new else "tekrar"],
+				("Badge earned!" in texts) == flow.ending_is_new, texts)
+	await frames(4)
+	# kartta çok erken basılan tuş sayılmaz (yanlışlıkla atlanmasın)
+	await key(KEY_SPACE)
+	await frames(4)
+	check("son: %s: kart açılır açılmaz basılan tuş yok sayıldı" % id, _scene_is("res://scenes/cutscenes/ending.tscn") and sc._card_t < 1.6, sc._card_t)
+	for i in 600:   # kartın kendi sayacı dolsun (gerçek zaman)
+		if sc._card_t > 1.8:
+			break
+		await process_frame
+	await key(KEY_SPACE)
+	await _wait_scene("res://scenes/ui/main_menu.tscn")
+	check("son: %s: karttan sonra ana menüye dönüldü" % id, _scene_is("res://scenes/ui/main_menu.tscn"), current_scene.scene_file_path)
+
+
+func _test_endings() -> void:
+	# --- Hikâyeden son seçimi
+	check("son: yardım sayısı -> son (0 fall, 1-2 betrayal, 3 wings)",
+			StoryData.ending_id(0) == "fall" and StoryData.ending_id(1) == "betrayal"
+			and StoryData.ending_id(2) == "betrayal" and StoryData.ending_id(3) == "wings")
+	check("son: üç son tanımlı (ad, tür, söz)", StoryData.ENDING_ORDER.size() == 3 and StoryData.ENDING_ORDER.all(func(id: String) -> bool:
+			var e: Dictionary = StoryData.ENDINGS[id]
+			return e.has("name") and e.has("kind") and e.has("line")))
+	flow.story = {"child": "helped", "climber": "skipped", "spirit": "helped"}
+	check("son: GameFlow yardım sayısını ve sonu doğru bulur", flow.helped_count() == 2 and flow.ending_for_story() == "betrayal")
+	flow.story = {}
+	check("son: hiç seçim yoksa 'fall'", flow.helped_count() == 0 and flow.ending_for_story() == "fall")
+	check("son: Kapı Bekçisi'nin görünümü var", PixelArt.look("gatekeeper").size() == 2)
+
+	# --- Profil: kalıcı rozetler (testlerde kayıt yoluna bitişik ayrı dosya)
+	gm.reset_profile()
+	check("profil: testte gerçek profile dokunulmaz (ayrı dosya)", gm.profile_path() != GameManager.DEFAULT_PROFILE_PATH and gm.profile_path().ends_with(".profile"), gm.profile_path())
+	check("profil: başta rozet yok", gm.earned_endings().is_empty() and not gm.has_ending("wings"))
+	check("profil: ilk kazanış 'yeni'", gm.unlock_ending("wings") == true and gm.has_ending("wings"))
+	check("profil: tekrar kazanış 'yeni' değil, sayaç artar", gm.unlock_ending("wings") == false and int(gm.profile["endings"]["wings"]["count"]) == 2)
+	check("profil: bilinmeyen son yok sayılır", gm.unlock_ending("nope") == false and not gm.has_ending("nope"))
+	gm.unlock_ending("fall")
+	check("profil: kazanılanlar ENDING_ORDER sırasında", gm.earned_endings() == ["wings", "fall"], gm.earned_endings())
+	gm.load_profile()   # diskten tekrar oku: kalıcı mı
+	check("profil: diske yazıldı, yeniden okununca duruyor", gm.has_ending("wings") and gm.has_ending("fall") and int(gm.profile["endings"]["wings"]["count"]) == 2)
+	check("profil: yeni oyun / kaydı silmek rozetleri silmez", (func() -> bool:
+			gm.new_session()
+			gm.delete_save()
+			return gm.has_ending("wings")).call())
+	check("profil: kötü sondan sonra 'yine mi sen' bir kez söylenir", gm.consume_again() == true and gm.consume_again() == false)
+	var f := FileAccess.open(gm.profile_path(), FileAccess.WRITE)
+	f.store_string("{ bozuk json")
+	f.close()
+	gm.load_profile()
+	check("profil: bozuk dosya yok sayılır, oyun çökmez", gm.earned_endings().is_empty())
+	gm.reset_profile()
+
+	# --- Rozet kontrolü
+	var badges := []
+	for id: String in StoryData.ENDING_ORDER:
+		for earned in [true, false]:
+			var b := EndingBadge.new()
+			b.ending = id
+			b.earned = earned
+			b.size = Vector2(80, 90)
+			root.add_child(b)
+			badges.append(b)
+	await frames(3)
+	check("rozet: 3 son x (kazanılmış, kilitli) çizildi", badges.size() == 6 and badges.all(func(b: EndingBadge) -> bool: return b.is_inside_tree()))
+	check("rozet: her son kendi renginde", EndingBadge.COLORS.size() == 3 and EndingBadge.COLORS["wings"] != EndingBadge.COLORS["fall"])
+	for b in badges:
+		b.queue_free()
+
+	# --- Ana menü: sağ üstte rozetler
+	gm.unlock_ending("wings")
+	gm.unlock_ending("fall")
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")
+	await _wait_scene("res://scenes/ui/main_menu.tscn")
+	await frames(20)
+	var menu := current_scene
+	var mb: Array = menu._badges
+	check("menü: üç rozet yeri var", mb.size() == 3, mb.size())
+	check("menü: kazanılanlar renkli, kazanılmayan '?'", mb.size() == 3 and mb[0].earned and not mb[1].earned and mb[2].earned,
+			mb.map(func(b: EndingBadge) -> bool: return b.earned))
+	var mtexts := []
+	for l in menu.find_children("*", "Label", true, false):
+		mtexts.append((l as Label).text)
+	check("menü: 'Endings 2 / 3' ve adlar yazıyor", "Endings  2 / 3" in mtexts and "Wings" in mtexts and "The Fall" in mtexts and "???" in mtexts, mtexts)
+	check("menü: rozet ipucunda adı var, gizli sonun adı yok", "Wings" in mb[0].tooltip_text and not ("Betrayal" in mb[1].tooltip_text), mb[1].tooltip_text)
+	gm.reset_profile()
+	change_scene_to_file("res://scenes/ui/main_menu.tscn")
+	await _wait_scene("res://scenes/ui/main_menu.tscn")
+	await frames(10)
+	check("menü: rozet yokken hepsi kilitli", current_scene._badges.all(func(b: EndingBadge) -> bool: return not b.earned))
+
+	# --- Her sonun sahnesi: oyna, atla, kart, menü. Rozet verilir (ilk kez yeni, ikincisinde tekrar)
+	flow.story = {"child": "helped", "climber": "helped", "spirit": "helped"}
+	await _run_ending_skip("wings", true)
+	check("son: wings rozeti kazanıldı (ilk kez)", gm.has_ending("wings"))
+	flow.story = {"child": "helped", "climber": "skipped", "spirit": "skipped"}
+	await _run_ending_skip("betrayal", true)
+	check("son: betrayal rozeti kazanıldı", gm.has_ending("betrayal"))
+	flow.story = {}
+	await _run_ending_skip("fall", true)
+	check("son: fall rozeti kazanıldı ve 'yine mi sen' işaretlendi", gm.has_ending("fall") and gm.profile["again"] == true)
+	check("son: üç rozet tamam", gm.earned_endings() == ["wings", "betrayal", "fall"], gm.earned_endings())
+	await _run_ending_skip("wings", true)
+	check("son: aynı sonu tekrar bitirmek sayacı artırır, rozet yeni değil", int(gm.profile["endings"]["wings"]["count"]) == 2 and not flow.ending_is_new)
+
+	# --- Debug ile oynatılan son rozet vermez
+	gm.reset_profile()
+	await _run_ending_skip("betrayal", false)
+	check("debug: debug'dan oynatılan son rozet vermez", not gm.has_ending("betrayal") and not flow.ending_is_new)
+	var dt := root.get_node("DebugTools")
+	dt.unlock_badges(true)
+	check("debug: 'Unlock all badges' hepsini açar", gm.earned_endings().size() == 3 and gm.profile["again"] == false)
+	dt.unlock_badges(false)
+	check("debug: 'Clear badges' hepsini siler", gm.earned_endings().is_empty())
+
+	# --- Kötü sondan sonra yeni oyunda melek "yine mi sen?" der (bir kez)
+	gm.unlock_ending("fall")
+	await open_level(LEVELS[0], false)
+	var angel_npc: Node = null
+	for n in lv.find_children("*", "Area2D", true, false):
+		if n.get("npc_id") == "fallen_angel":
+			angel_npc = n
+	check("son: 1. levelde düşen melek var", angel_npc != null)
+	if angel_npc != null:
+		var t1: Dictionary = lv._tree_for(angel_npc)
+		check("son: kötü sondan sonra ilk cümle 'yine mi sen?'", t1["start"]["lines"][0][1] == StoryData.INTRO_AGAIN[1], t1["start"]["lines"][0])
+		var t2: Dictionary = lv._tree_for(angel_npc)
+		check("son: bu cümle bir kez söylenir", t2["start"]["lines"][0][1] == StoryData.INTRO["start"]["lines"][0][1], t2["start"]["lines"][0])
+	gm.reset_profile()
+
+
+## Tam oynanış (uzun: dakikalar sürer, bu yüzden sadece istenince: -- endings_full). Her son, diyaloglar ve
+## zamanlama (QTE) otomatik geçilerek sonuna kadar oynatılır; sahne hatasız bitip karta ve menüye varmalı.
+func _test_endings_full() -> void:
+	for id in ["wings", "betrayal", "fall"]:
+		gm.reset_profile()
+		flow.story = {"child": "helped", "climber": "helped", "spirit": "helped"} if id == "wings" \
+				else ({"child": "helped"} if id == "betrayal" else {})
+		flow.play_ending(id, true)
+		var frame := 0
+		var reached_card := false
+		while frame < 16000:
+			frame += 1
+			await process_frame
+			var sc := current_scene
+			if sc == null:
+				continue
+			if sc.get("_card_open") == true:
+				reached_card = true
+				if frame % 4 == 0 and sc.get("_card_t") != null and sc._card_t > 1.8:
+					await key(KEY_SPACE)
+				continue   # tuş sahneyi değiştirmiş olabilir: bu karede sc'ye bir daha dokunma
+			var qn = sc.get("_qte_node")
+			if qn != null and is_instance_valid(qn) and qn.active:
+				var k: float = (qn._zone_x + 32.0 - 3.5) / (qn.BAR_W - 7.0)
+				qn._t = (1.0 + clampf(k, 0.0, 1.0)) / (qn.SPEED * 2.0)
+				if frame % 8 == 0:
+					Input.action_press("interact")
+			elif frame % 26 == 0:
+				Input.action_press("interact")
+			if frame % 26 == 2 or frame % 8 == 2:
+				Input.action_release("interact")
+			if reached_card and _scene_is("res://scenes/ui/main_menu.tscn"):
+				break
+		release_all()
+		check("tam oynanış: %s sonu kartı ve ana menüye ulaştı" % id, reached_card and _scene_is("res://scenes/ui/main_menu.tscn"), frame)
+		check("tam oynanış: %s rozeti verildi" % id, gm.has_ending(id))
+	gm.reset_profile()
+
+
+# =====================================================================
+# Sprite yönü ve renk
+# =====================================================================
+
+## Şablondaki gözlerin başın ortasına göre kayması (+ sağa, - sola); göz yoksa NAN
+func _eye_offset(rows: Array) -> float:
+	for r: String in rows:
+		var cols := []
+		var first := -1
+		var last := -1
+		for j in r.length():
+			if r[j] == "e":
+				cols.append(j)
+			if r[j] != ".":
+				if first < 0:
+					first = j
+				last = j
+		if cols.size() > 0:
+			var sum := 0.0
+			for c: int in cols:
+				sum += c
+			return sum / cols.size() - (first + last) / 2.0
+	return NAN
+
+
+func _test_sprites() -> void:
+	# Kodun tüm çevirmeleri (Player, Angel, NPC, Critter, cutscene) şablonların SAĞA baktığını varsayar.
+	var humans := {
+		"PLAYER_IDLE": PixelArt.PLAYER_IDLE, "PLAYER_WALK_1": PixelArt.PLAYER_WALK_1, "PLAYER_WALK_2": PixelArt.PLAYER_WALK_2,
+		"PLAYER_WALK_3": PixelArt.PLAYER_WALK_3, "PLAYER_WALK_4": PixelArt.PLAYER_WALK_4, "PLAYER_JUMP": PixelArt.PLAYER_JUMP,
+		"PLAYER_FALL": PixelArt.PLAYER_FALL, "MELEK": PixelArt.MELEK, "MELEK_2": PixelArt.MELEK_2, "NINE": PixelArt.NINE,
+		"KESIS": PixelArt.KESIS, "COCUK": PixelArt.COCUK, "DAGCI": PixelArt.DAGCI, "SHEPHERD": PixelArt.SHEPHERD,
+		"MILLER": PixelArt.MILLER, "FARMER": PixelArt.FARMER, "MINER": PixelArt.MINER,
+	}
+	var wrong := []
+	for name: String in humans:
+		var off := _eye_offset(humans[name])
+		if is_nan(off) or off <= 0.0:
+			wrong.append("%s (%s)" % [name, off])
+	check("yön: tüm insan şablonları sağa bakar (gözler başın ortasının sağında)", wrong.is_empty(), wrong)
+	# Hayvanlar zaten sağa bakıyor: gaga / kuzunun başı sağ tarafta
+	check("yön: kuzu ve civciv sağa bakar (göz/gaga sağda)", _eye_offset(PixelArt.LAMB) > 0.0 and PixelArt.CHICK[2].ends_with("oo"), _eye_offset(PixelArt.LAMB))
+	check("yön: kayma karesinde baş sağda (sağa kayarken)", _eye_offset(PixelArt.PLAYER_SLIDE) > 0.0)
+	# Meleğin teni biraz koyu, bronz/ten rengi (açık pembemsi beyaz değil)
+	var skin: Color = PixelArt.MELEK_PAL["s"]
+	var shade: Color = PixelArt.MELEK_PAL["S"]
+	check("melek: ten rengi koyulaştırıldı (bronz)", skin.v < 0.92 and skin.r - skin.b > 0.25 and skin.v < PixelArt.PLAYER_PAL["s"].v, skin)
+	check("melek: gölge tonu ten renginden koyu", shade.v < skin.v, [skin, shade])
+	# Taç ve fener, aynalanan şablona göre yerleşti: başın ve elin üstünde kalır (sprite dışına taşmaz)
+	var rows: Array = PixelArt.MELEK
+	var w := 0
+	for r: String in rows:
+		w = maxi(w, r.length())
+	check("melek: taç (4. sütun, 7 geniş) ve fener (1. sütun, 3 geniş) şablonun içinde",
+			4 + PixelArt.TAC[0].length() <= w and 1 + PixelArt.FENER[0].length() <= w, w)

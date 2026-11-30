@@ -256,6 +256,30 @@ func delete_save() -> void:
 		_say("Save deleted")
 
 
+## Sonu doğrudan oynat (rozet verilmez: sadece sahneyi denemek için)
+func play_ending(id: String) -> void:
+	var flow := _flow()
+	if flow:
+		flow.saving_enabled = false
+		get_tree().paused = false
+		flow.play_ending(id, false)
+
+
+## Tüm rozetleri aç / sil (gerçek profili değiştirir; ana menüde görünür)
+func unlock_badges(all: bool) -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	if gm == null:
+		return
+	if all:
+		for id: String in StoryData.ENDING_ORDER:
+			gm.unlock_ending(id)
+		gm.profile["again"] = false   # "yine mi sen?" cümlesi bir sonraki oyunu bozmasın
+		gm.save_profile()
+	else:
+		gm.reset_profile()
+	_say("All badges unlocked" if all else "Badges cleared")
+
+
 func set_time_scale(v: float) -> void:
 	Engine.time_scale = v
 	_speed_label.text = "Speed x%.2f" % v
@@ -298,9 +322,13 @@ func _build() -> void:
 	_panel.offset_left = 10
 	_panel.offset_top = 10
 	add_child(_panel)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 596)   # görüntü alanı 648 px: panel sığsın, taşan kısım kayar
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_panel.add_child(scroll)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
-	_panel.add_child(v)
+	scroll.add_child(v)
 
 	v.add_child(UiKit.label("Debug  (F1 hides)", 24, UiKit.CORAL))
 	_info = UiKit.label("", 17, UiKit.MUTED)
@@ -384,6 +412,14 @@ func _build() -> void:
 	_btn(r9, "Save now", save_now)
 	_btn(r9, "Load save", load_save)
 	_btn(r9, "Delete save", delete_save)
+
+	v.add_child(_title("Endings (no badge given)"))
+	var r10 := _row(v)
+	for id: String in StoryData.ENDING_ORDER:
+		_btn(r10, StoryData.ENDINGS[id]["name"], play_ending.bind(id))
+	var r11 := _row(v)
+	_btn(r11, "Unlock all badges", unlock_badges.bind(true))
+	_btn(r11, "Clear badges", unlock_badges.bind(false))
 
 
 func _title(text: String) -> Label:

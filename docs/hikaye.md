@@ -340,3 +340,26 @@ Bunlar küçük, cezalandırmayan, masalsı izlerdir:
 | 6 | İyi sonda oyuncunun kaderi | Kanatlanma mı, eve dönüş mü? |
 | 7 | Kötü sondan sonra tekrar | Melek oyuncuyu "hatırlasın" mı? |
 | 8 | Seçimli NPC sayısı | Şimdilik bölüm başına 1 (toplam 3) |
+
+## 12. Sonların kodu (durum)
+
+Üç son da oynanabilir: Level 3'te Kapı'ya varınca `GameFlow.play_ending()` yardım sayısına göre birini açar
+(`StoryData.ending_id`: 3 = Kanatlar, 1–2 = İhanet, 0 = Düşüş). Sahneler `scripts/cutscenes/ending_player.gd`
+içinde (kodla kurulur, `scenes/cutscenes/ending.tscn`); diyaloglar `StoryData` içinde. Esc / Start ile atlanır.
+
+- **Kanatlar:** kapı tamamen açılır, yardım edilenler (çocuk, dağcı, ruh) yalnızca gerçekten yardım edildiyse
+  hayal olarak belirir, meleğin kanatları geri gelir, ikisi kapının ışığına uçar; son görüntü gece, köyün üstünde iki ışık.
+- **İhanet:** kapı aralanır (tek kişilik ışık yolu), melek ödünç tüyleri geri alır ve **düello** başlar.
+  Düello tam bir platform boss savaşı DEĞİL: üç tur (tüy yağmuru, hamle, yere çakılma) ve her turda mevcut zamanlama
+  mini oyunu (QTE) ile atlatıp karşılık verilir; 3 isabette melek düşer, kapı kapanır, son görüntü sabah ve tek tüy.
+  **[AÇIK]** Gerçek boss savaşı (arena, melek yapay zekâsı, ödünç yeteneklerin alınması) istenirse ayrı bir iş.
+- **Düşüş:** kapı hiç parlamaz, bulutlar kararır ve ortadan açılır, ikisi cehenneme düşer (kor, kül, zincirler).
+  Spec'teki "oyun başa döner" yerine ana menüye dönülür; sonraki yeni oyunda melek ilk cümlesinde
+  "...You again?" der (karar 7: evet) ve bu bir kez söylenir.
+
+Sondan sonra bitiş kartı (adı, rozet) çıkar, bir tuşla ana menüye dönülür. **Rozetler** kayıttan ayrı
+`user://profile.json` dosyasında tutulur (yeni oyun, kaydı silmek rozetleri silmez; `GameManager.unlock_ending`),
+ana menünün sağ üstünde gösterilir: kazanılan renkli ve adlı, kazanılmayan "?" (gizli son).
+
+Hata ayıklama paneli (F1): **Endings** bölümü her sonu doğrudan oynatır (rozet vermez), "Unlock all badges" /
+"Clear badges" rozetleri açar/siler. Tam oynanış testi: `godot --headless --path . -s res://tests/features_test.gd -- endings_full`

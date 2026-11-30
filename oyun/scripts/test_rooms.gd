@@ -683,7 +683,7 @@ func _on_story_action(npc: Node, action_name: String) -> void:
 			npc.state = "helped"
 			npc.shiver = false
 			_light_campfire()
-			_angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 11)
+			_angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 1, 11)
 	_update_help_label()
 
 
@@ -692,7 +692,7 @@ func _on_child_rescued(npc: Node) -> void:
 	npc.state = "helped"
 	npc.position = Vector2(780, FLOOR_Y)   # kuyudan çıkıp yanına geçer
 	npc.z_index = 0
-	_angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 3, 3)
+	_angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 4, 3)
 	_dialogue.play(StoryData.CHILD_RESCUED)
 	_update_help_label()
 

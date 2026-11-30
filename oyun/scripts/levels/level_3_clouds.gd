@@ -2,7 +2,7 @@
 extends Level
 ## LEVEL 3 - BULUTLARIN ÜSTÜ. Yüzen adalar; altta yürünebilir bulut denizi (düşmek ölüm değil,
 ## yastıklar ve yukarı akımlar adalara geri taşır). Sonunda Cennet Kapısı.
-## Kapıdan sonrası (Kapı Bekçisi, sonlar) henüz yok: kapıya varınca "To be continued".
+## Kapıya varınca yardım sayısına göre üç sondan biri oynar (bkz. cutscenes/ending_player.gd, GameFlow.play_ending).
 ##
 ## Questler:
 ##   main    "The Gate of Heaven"     kapıya ulaş
@@ -305,9 +305,7 @@ func _on_gate(body: Node2D) -> void:
 		await say(StoryData.SPIRIT_ASCENDS)
 	quests.complete("main")
 	finished = true
-	# Kapıdan sonrası henüz yok
-	hud.show_center("The Gate of Heaven\n\nTo be continued...")
-	await get_tree().create_timer(4.0).timeout
+	await get_tree().create_timer(0.5).timeout   # kısa bir nefes: son replik kapanmadan sahne değişmesin
 	var flow := get_node_or_null("/root/GameFlow")
 	if flow and is_inside_tree():
-		flow.go_to_main_menu()
+		flow.play_ending()
