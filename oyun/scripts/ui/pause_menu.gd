@@ -74,6 +74,7 @@ func pause() -> void:
 	_refresh_info()
 	visible = true
 	get_tree().paused = true
+	Sfx.play("pause_in")
 	_resume_btn.grab_focus.call_deferred()  # kol/klavye ile gezinme
 
 
@@ -82,6 +83,7 @@ func resume() -> void:
 	_close_sub()
 	visible = false
 	get_tree().paused = false
+	Sfx.play("pause_out")
 
 
 # ── UI Oluşturucu ────────────────────────────────────────────────────

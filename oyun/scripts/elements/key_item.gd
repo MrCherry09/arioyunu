@@ -48,6 +48,7 @@ func _on_body_entered(body: Node2D) -> void:
 	if body is Player and not carried and not used:
 		carried = true
 		_player = body
+		Sfx.play("pickup")
 
 
 func _physics_process(_delta: float) -> void:

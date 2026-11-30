@@ -114,6 +114,7 @@ var abilities: Dictionary = {}
 @onready var _visual: ColorRect = $Visual  ## Eski renkli kutu: gizli, sprite yoksa yedek
 var _sprite: Sprite2D
 var _frames := {}
+var _air_time := 0.0  ## havada geçen süre (yere iniş sesi için)
 @onready var _col: CollisionShape2D = $Shape
 var _shape: RectangleShape2D
 
@@ -181,6 +182,7 @@ func bounce(strength: float) -> void:
 func die(force := false) -> void:
 	if god and not force:
 		return
+	Sfx.play("die")
 	died.emit()
 	respawn()
 
@@ -194,6 +196,8 @@ func walk_to(x: float) -> void:
 
 
 func _used(id: String) -> void:
+	if id in ["jump", "double_jump", "wall_jump", "dash", "pound", "slide"]:
+		Sfx.play(id)
 	action_used.emit(id)
 
 
@@ -437,12 +441,14 @@ func _finish_move(color: Color) -> void:
 # --- Görünüm (piksel art yolcu) ---
 
 func _make_sprite() -> void:
-	for key: String in ["idle", "walk1", "walk2", "jump", "slide"]:
-		var rows: Array = {
-			"idle": PixelArt.PLAYER_IDLE, "walk1": PixelArt.PLAYER_WALK_1, "walk2": PixelArt.PLAYER_WALK_2,
-			"jump": PixelArt.PLAYER_JUMP, "slide": PixelArt.PLAYER_SLIDE,
-		}[key]
-		_frames[key] = PixelArt.texture(rows, PixelArt.PLAYER_PAL)
+	var rows := {
+		"idle": PixelArt.PLAYER_IDLE, "breath": PixelArt.breathe(PixelArt.PLAYER_IDLE),
+		"walk1": PixelArt.PLAYER_WALK_1, "walk2": PixelArt.PLAYER_WALK_2,
+		"walk3": PixelArt.PLAYER_WALK_3, "walk4": PixelArt.PLAYER_WALK_4,
+		"jump": PixelArt.PLAYER_JUMP, "fall": PixelArt.PLAYER_FALL, "slide": PixelArt.PLAYER_SLIDE,
+	}
+	for key: String in rows:
+		_frames[key] = PixelArt.texture(rows[key], PixelArt.PLAYER_PAL)
 	_sprite = PixelArt.sprite(PixelArt.PLAYER_IDLE, PixelArt.PLAYER_PAL)
 	_sprite.position = Vector2(0, STAND_SIZE.y / 2.0)  # ayaklar çarpışma kutusunun altında
 	add_child(_sprite)
@@ -454,13 +460,20 @@ func _update_sprite(state_color: Color) -> void:
 	_visual.color = state_color
 	if _sprite == null:
 		return
-	var key := "idle"
+	if is_on_floor():
+		if _air_time > 0.25:
+			Sfx.play("land")
+		_air_time = 0.0
+	else:
+		_air_time += get_physics_process_delta_time()
+	var ms := Time.get_ticks_msec()
+	var key := "breath" if (ms / 550) % 2 == 1 else "idle"
 	if _sliding:
 		key = "slide"
 	elif not is_on_floor():
-		key = "jump"
+		key = "jump" if velocity.y < 60.0 else "fall"
 	elif absf(velocity.x) > 30.0:
-		key = "walk1" if (Time.get_ticks_msec() / 130) % 2 == 0 else "walk2"
+		key = "walk%d" % ((ms / 110) % 4 + 1)  # 4 kare: adım, geçiş, adım, geçiş
 	_sprite.texture = _frames[key]
 	_sprite.flip_h = _facing < 0.0
 	_sprite.modulate = Color.WHITE if state_color == COLOR_NORMAL else Color.WHITE.lerp(state_color, 0.55)

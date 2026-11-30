@@ -26,6 +26,7 @@ var template: Array = []
 var palette: Dictionary = {}
 
 var sprite: Sprite2D
+var _idle: Array[Texture2D] = []  ## bekleme kareleri (nefes / kanat)
 var _prompt: Label
 var _mark: Label
 var _t := 0.0
@@ -45,6 +46,8 @@ func _ready() -> void:
 			palette = lk[1]
 	sprite = PixelArt.sprite(template, palette)
 	add_child(sprite)
+	for rows: Array in PixelArt.idle_frames(template):
+		_idle.append(PixelArt.texture(rows, palette))
 
 	var h := template.size() * PixelArt.PIXEL
 	_prompt = _label("F / Y: Talk", 15, Color.WHITE, Vector2(-40, -h - 30))
@@ -79,8 +82,8 @@ func _process(delta: float) -> void:
 	# Piksel adımlı nefes / zıplama / titreme animasyonu
 	if hop:
 		sprite.position.y = -PixelArt.PIXEL * 3 if fmod(_t, 1.6) < 0.12 else 0.0
-	else:
-		sprite.position.y = -PixelArt.PIXEL if fmod(_t, 1.2) < 0.6 else 0.0
+	# Nefes: ayaklar yerde kalır, gövde bir piksel iner (kuş kanat çırpar)
+	sprite.texture = _idle[1 if fmod(_t + get_instance_id() % 7 * 0.17, 1.2) >= 0.6 else 0]
 	sprite.position.x = (PixelArt.PIXEL if int(_t * 14.0) % 2 == 0 else 0.0) if shiver else 0.0
 
 	var box := _box()

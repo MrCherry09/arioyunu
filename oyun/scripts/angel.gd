@@ -8,6 +8,7 @@ var player: Player
 var light := 0.0
 
 var _sprite: Sprite2D
+var _wings: Array[Texture2D] = []  ## kanat aşağı / yukarı
 var _t := 0.0
 var _facing := 1.0
 
@@ -19,6 +20,8 @@ func _ready() -> void:
 	add_to_group("angel")
 	z_index = 9
 	_sprite = PixelArt.sprite(PixelArt.MELEK, PixelArt.MELEK_PAL)
+	for rows: Array in [PixelArt.MELEK, PixelArt.MELEK_2]:
+		_wings.append(PixelArt.texture(rows, PixelArt.MELEK_PAL))
 	_sprite.offset.y += 8  # gövde ortası yaklaşık orijinde
 	add_child(_sprite)
 	if player:
@@ -34,6 +37,8 @@ func _physics_process(delta: float) -> void:
 		_facing = signf(player.velocity.x)
 	var target := player.global_position + Vector2(FOLLOW_OFFSET.x * _facing, FOLLOW_OFFSET.y)
 	target.y += sin(_t * 2.4) * 6.0
+	# Süzülmenin yükselen yarısında kanat çırpar
+	_sprite.texture = _wings[1 if cos(_t * 2.4) > 0.3 and fmod(_t, 0.3) < 0.15 else 0]
 	global_position = global_position.lerp(target, 1.0 - exp(-FOLLOW_SPEED * delta))
 	# flip_h yerine ölçek: aksesuarlar (taç, fener) da aynalansın
 	_sprite.scale.x = PixelArt.PIXEL * (-1.0 if _facing < 0.0 else 1.0)

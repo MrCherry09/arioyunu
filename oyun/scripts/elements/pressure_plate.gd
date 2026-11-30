@@ -82,6 +82,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _set_active(on: bool) -> void:
+	if on != _active:
+		Sfx.play("switch")
 	_active = on
 	get_tree().call_group("puzzle", "on_channel", channel, on)
 

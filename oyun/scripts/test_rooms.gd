@@ -683,7 +683,7 @@ func _on_story_action(npc: Node, action_name: String) -> void:
 			npc.state = "helped"
 			npc.shiver = false
 			_light_campfire()
-			_angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 10)
+			_angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 11)
 	_update_help_label()
 
 

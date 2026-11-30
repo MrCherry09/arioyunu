@@ -53,6 +53,7 @@ func _physics_process(_delta: float) -> void:
 
 func toggle() -> void:
 	on = not on
+	Sfx.play("switch")
 	_update_visual()
 	get_tree().call_group("puzzle", "on_channel", channel, on)
 	get_tree().call_group("puzzle", "on_toggle", channel)

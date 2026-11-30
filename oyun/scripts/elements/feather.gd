@@ -75,6 +75,7 @@ func _on_body_entered(body: Node2D) -> void:
 		return
 	taken = true
 	set_deferred("monitoring", false)
+	Sfx.play("unlock")
 	collected.emit(self)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(self, "position:y", position.y - 60.0, 0.5).set_ease(Tween.EASE_OUT)

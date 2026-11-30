@@ -206,6 +206,7 @@ func _fly_step(t: float, start: Vector2, target: Node2D) -> void:
 
 func _burst(target: Node2D) -> void:
 	_body.hide()
+	Sfx.play("orb")
 	collected.emit(heal_amount)
 	if target.has_method("heal"):
 		target.heal(heal_amount)

@@ -45,6 +45,7 @@ func _on_body_entered(body: Node2D) -> void:
 		return
 	var p := body as Player
 	p.items[item_id] = p.items.get(item_id, 0) + 1
+	Sfx.play("pickup")
 	hide()
 	set_deferred("monitoring", false)
 

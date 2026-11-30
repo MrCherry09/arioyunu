@@ -22,6 +22,7 @@
 [node name="Level2" type="Node2D" unique_id=811077452]
 script = ExtResource("1_5lo8d")
 level_index = 2
+music = "res://assets/audio/music/snowfall.ogg"
 level_title = "Part 2 - The Mountain"
 level_subtitle = "Climb to the Stairway"
 bounds = Rect2i(0, 0, 46, 150)

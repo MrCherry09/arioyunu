@@ -37,6 +37,7 @@ func _on_body_entered(body: Node2D) -> void:
 	if not body is Player:
 		return
 	set_deferred("monitoring", false)
+	Sfx.play("pickup")
 	collected.emit()
 	var tw := create_tween().set_parallel()
 	tw.tween_property(self, "scale", Vector2(1.8, 1.8), 0.2)

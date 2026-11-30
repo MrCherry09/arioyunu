@@ -21,6 +21,7 @@ var _story := {}
 
 func _ready() -> void:
 	GameInput.setup()
+	Sfx.music(Sfx.MUSIC_CUTSCENE)
 	var flow := get_node_or_null("/root/GameFlow")
 	var id: String = flow.pending_cutscene if flow else "forest_to_mountain"
 	_story = flow.story if flow else {}

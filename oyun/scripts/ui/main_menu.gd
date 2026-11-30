@@ -29,6 +29,7 @@ var _t := 0.0
 func _ready() -> void:
 	get_tree().paused = false
 	GameInput.setup()  # menüde de kol tuşları tanımlı olsun (A: onay, B: geri)
+	Sfx.music(Sfx.MUSIC_MENU)
 	_build_ui()
 	UiKit.on_device_changed(self, _on_device_changed)
 	# Kol/klavye ile gezinebilmek için ilk düğme seçili başlasın

@@ -56,6 +56,7 @@ func smash() -> void:
 	if _broken:
 		return
 	_broken = true
+	Sfx.play("smash")
 	_col.set_deferred("disabled", true)
 	hide()
 	# Küçük parçalar saçılsın

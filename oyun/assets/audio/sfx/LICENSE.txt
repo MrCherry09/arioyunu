@@ -1,0 +1,5 @@
+Ses efektleri: "The Essential Retro Video Game Sound Effects Collection [512 sounds]"
+Yazar: Juhani Junkala
+Kaynak: https://opengameart.org/content/512-sound-effects-8-bit-style
+Lisans: CC0 1.0 (kamu malı) - http://creativecommons.org/publicdomain/zero/1.0/
+Dosyalar orijinal .wav'lardan OGG Vorbis'e çevrildi ve oyundaki olaylara göre yeniden adlandırıldı.

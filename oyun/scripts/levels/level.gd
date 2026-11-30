@@ -61,12 +61,20 @@ const Angel := preload("res://scripts/angel.gd")
 const PauseMenuScene := preload("res://scenes/ui/pause_menu.tscn")
 
 
+## Bölüm müziği (boşsa müzik durur). Şimdilik tek parça var: Melek Forest.
+@export_file("*.ogg") var music := "res://assets/audio/music/melek_forest.ogg"
+
+
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		_editor_ready()
 		return
 	GameInput.setup()
 	add_to_group("level")
+	if music != "":
+		Sfx.music(music)
+	else:
+		Sfx.stop_music()
 	_make_backdrop()
 	if has_node("OneWay"):
 		get_node("OneWay").add_to_group("one_way")
@@ -107,7 +115,7 @@ func _ready() -> void:
 	if story().get("child", "") == "helped":
 		angel.add_accessory("crown", PixelArt.TAC, PixelArt.TAC_PAL, 3, 3)
 	if story().get("climber", "") == "helped":
-		angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 10)
+		angel.add_accessory("lantern", PixelArt.FENER, PixelArt.FENER_PAL, 10, 11)
 
 	dialogue = DialogueBox.new()
 	dialogue.player = player

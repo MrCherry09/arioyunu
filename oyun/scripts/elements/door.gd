@@ -127,6 +127,8 @@ func _occupied() -> bool:
 
 
 func _set_open(open: bool) -> void:
+	if open != _open and is_node_ready():
+		Sfx.play("door")
 	_open = open
 	_col.set_deferred("disabled", open)
 	var tw := create_tween()

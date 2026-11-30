@@ -67,6 +67,7 @@ func _on_body_entered(body: Node2D) -> void:
 	if body is Player and not active:
 		get_tree().call_group("checkpoints", "deactivate")
 		set_active(true)
+		Sfx.play("checkpoint")
 		(body as Player).set_spawn(spawn_position())
 		activated.emit(self)
 

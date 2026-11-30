@@ -50,6 +50,7 @@ func _draw() -> void:
 func _on_body_entered(body: Node2D) -> void:
 	if body is Player:
 		(body as Player).bounce(strength)
+		Sfx.play("jump_pad")
 		var tw := create_tween()
 		tw.tween_property(_top, "position:y", -10.0, 0.06)
 		tw.tween_property(_top, "position:y", 0.0, 0.2)

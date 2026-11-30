@@ -7,250 +7,487 @@ class_name PixelArt
 const PIXEL := 3  ## 1 sanat pikseli = 3 ekran pikseli (ışık topları ile aynı ölçek)
 
 # --- Karakter şablonları ---
+# Tüm renkler tileset'lerden: Green Valley'nin 24 rengi, ondan türetilen cennet (lavanta/altın)
+# ve kış (lacivert) tonları. Işık sol üstten: açık ton sol/üst, koyu ton sağ/alt kenarda.
+# Harf kuralı: küçük harf = ana ton, büyük harf = gölge, "l/u/j" gibi ek harfler = ışık.
 
+## Oyuncu: sıradan bir yolcu. Kahverengi saç, kırmızı atkı, yeşil pelerin.
+## Kareler: duruş (+nefes, bkz. breathe), 4 yürüme, zıplama, düşme, kayma.
+const PLAYER_PAL := {
+	"h": Color8(0x5c, 0x36, 0x22), "H": Color8(0x3d, 0x22, 0x1d), "j": Color8(0x87, 0x59, 0x37),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x2d, 0x1f, 0x36),
+	"r": Color8(0xbf, 0x43, 0x43), "R": Color8(0x8f, 0x38, 0x42),
+	"l": Color8(0x87, 0xab, 0x54), "c": Color8(0x55, 0x7d, 0x42), "C": Color8(0x2b, 0x47, 0x2b),
+	"d": Color8(0x1f, 0x3b, 0x32), "t": Color8(0x87, 0x59, 0x37), "T": Color8(0xbf, 0x8e, 0x43),
+	"p": Color8(0x5c, 0x4c, 0x37), "P": Color8(0x3d, 0x30, 0x28), "b": Color8(0x2d, 0x1f, 0x36),
+}
+const PLAYER_IDLE := [
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrR...",
+	"..lcrRccccCC..",
+	".llcrRcccccCd.",
+	".slcrRccccCCS.",
+	"..cTttttttdd..",
+	"..lcccccccCd..",
+	"...ppppPPPP...",
+	"....pp..PP....",
+	"...bbb..bbb...",
+]
+const PLAYER_WALK_1 := [
+	"..............",
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrR...",
+	"..lcrRccccCC..",
+	".llcrRcccccCd.",
+	".slcrRccccCCS.",
+	"..cTttttttdd..",
+	"..pppppPPPP...",
+	".ppp.....PPP..",
+	".bbb......bbb.",
+]
+const PLAYER_WALK_2 := [
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrR...",
+	"..lcrRccccCC..",
+	"..lcrRcccccCd.",
+	".slcrRccccCCS.",
+	"..cTttttttdd..",
+	"..lcccccccCd..",
+	"...ppppPPPP...",
+	".....pPPP.....",
+	"....bbbPbb....",
+]
+const PLAYER_WALK_3 := [
+	"..............",
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrR...",
+	"..lcrRccccCC..",
+	".llcrRcccccCd.",
+	".slcrRccccCCS.",
+	"..cTttttttdd..",
+	"...PPPPpppppp.",
+	"..PPP.....ppp.",
+	".bbb......bbb.",
+]
+const PLAYER_WALK_4 := [
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrR...",
+	"..lcrRccccCC..",
+	".llcrRcccccC..",
+	".slcrRccccCCS.",
+	"..cTttttttdd..",
+	"..lcccccccCd..",
+	"...ppppPPPP...",
+	".....ppPP.....",
+	"....bbpbbb....",
+]
+const PLAYER_JUMP := [
+	"....hhhhh.....",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"s.hhsssssShH.S",
+	"l.hsesssesSH.C",
+	"l..ssssssSS..C",
+	"lc..SSSSSS..CC",
+	".lcrrrrrrrRCC.",
+	"..lcrRccccC...",
+	"...crRcccCd...",
+	"...ccccccCd...",
+	"..cTttttttdd..",
+	"..lcccccccCd..",
+	"...ppppPPPP...",
+	"..ppp....PPP..",
+	"..bb......bb..",
+]
+const PLAYER_FALL := [
+	"...h.hhhh.h...",
+	"...hjjjhhhH...",
+	"..hjhhhhhhHH..",
+	"..hhsssssShH..",
+	"..hsesssesSH..",
+	"...ssssssSS...",
+	"....SSSSSS....",
+	"...rrrrrrrRRR.",
+	"sllcrRccccCCCS",
+	"...crRcccccC..",
+	"...ccccccccd..",
+	"..cTttttttdd..",
+	".lcccccccccCd.",
+	"...ppppPPPP...",
+	"...pp....PP...",
+	"...bb....bb...",
+]
+const PLAYER_SLIDE := [
+	"..............",
+	"..............",
+	"..............",
+	"..............",
+	"..............",
+	"..............",
+	"..............",
+	"........hhhh..",
+	"......hjjjhhH.",
+	".....hjhhsssH.",
+	"..rrrhhssessS.",
+	".RRrrrrSsssS..",
+	"llllcccRSSS...",
+	"lcccTttttCCd..",
+	".pppppppPPPbb.",
+	"bbbb...PPPbbb.",
+]
+
+## Melek: altın hale ve saç, lavanta-beyaz cüppe; kanatları yolunmuş (seyrek, boşluklu).
+## İki kare: kanatlar aşağıda / yukarıda (süzülürken çırpar).
+const MELEK_PAL := {
+	"g": Color8(0xf2, 0xd6, 0x7e), "G": Color8(0xc9, 0x92, 0x45),
+	"u": Color8(0xff, 0xf0, 0xb5), "y": Color8(0xe6, 0xc0, 0x68), "Y": Color8(0xb0, 0x7c, 0x35),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x57, 0x67, 0x97),
+	"w": Color8(0xee, 0xea, 0xf8), "v": Color8(0xc3, 0xbb, 0xe0), "V": Color8(0x9b, 0x90, 0xc4),
+	"D": Color8(0x8f, 0x84, 0xbd), "k": Color8(0xdd, 0xb0, 0x55),
+	"f": Color8(0xd6, 0xcf, 0xeb), "F": Color8(0xa9, 0x9f, 0xcf),
+}
+const MELEK := [
+	"....gggggg....",
+	"...G......G...",
+	"....GGGGGG....",
+	"....uuyyyy....",
+	"...uyyyyyyY...",
+	"...ysssssyY...",
+	"...sesssesY...",
+	"...YssssSSY...",
+	"f..YYSSSSYY..F",
+	"ff..wwwwwV..FF",
+	"f.f.wwwwvV.F.F",
+	".ff.kkkkkk.FF.",
+	".f.swwwwvVS.F.",
+	"....wwwwvV....",
+	"...wwwwwvVV...",
+	"...wwwwvvVV...",
+	"..wwwwwvvVVD..",
+	"..w.wwv.vV.D..",
+]
+const MELEK_2 := [
+	"....gggggg....",
+	"...G......G...",
+	"....GGGGGG....",
+	"....uuyyyy....",
+	"...uyyyyyyY...",
+	"f..ysssssyY..F",
+	"f..sesssesY..F",
+	"ff.YssssSSY.FF",
+	".f.YYSSSSYY.F.",
+	"ff..wwwwwV..FF",
+	".f..wwwwvV..F.",
+	"....kkkkkk....",
+	"...swwwwvVS...",
+	"....wwwwvV....",
+	"...wwwwwvVV...",
+	"...wwwwvvVV...",
+	"..wwwwwvvVVD..",
+	"..w.wwv.vV.D..",
+]
+
+## Nine (granny): gri topuz, bordo elbise, deniz yeşili şal, baston
 const NINE := [
-	"....gggg....",
-	"...gggggg...",
-	"...gssssg...",
-	"...sesses...",
-	"...ssssss...",
-	"....ssss....",
-	"..pppppppp..",
-	".pppppppppp.",
-	".pppppppppsc",
-	".ppddddddp.c",
-	"..dddddddd.c",
-	"..dddddddd.c",
-	"..dddddddd.c",
-	"..dddddddd.c",
-	"..dddddddd.c",
-	"...bb..bb..c",
+	"....hhhH.....",
+	"...hhhhhH....",
+	"...hgggGH....",
+	"...gssssG....",
+	"...sesesS....",
+	"...ssssSS....",
+	"....SSSS.....",
+	"..aaaaaaA....",
+	".aaAaaaaAA...",
+	".srrrrrrRS.t.",
+	"..rrrrrrRR.t.",
+	"..rrrrrrRR.t.",
+	"..rrrrrRRR.t.",
+	".rrrrrrRRRRt.",
+	".rrrrrRRRRRt.",
+	"...bb..bb..t.",
 ]
 const NINE_PAL := {
-	"g": Color(0.82, 0.82, 0.86), "s": Color(0.95, 0.78, 0.65), "e": Color(0.2, 0.15, 0.2),
-	"p": Color(0.6, 0.42, 0.75), "d": Color(0.38, 0.28, 0.5), "b": Color(0.3, 0.2, 0.15),
-	"c": Color(0.55, 0.38, 0.2),
+	"h": Color8(0xd6, 0xcf, 0xeb), "H": Color8(0xa9, 0x9f, 0xcf), "g": Color8(0xc3, 0xbb, 0xe0),
+	"G": Color8(0x85, 0x74, 0x71), "s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5),
+	"e": Color8(0x2d, 0x1f, 0x36), "a": Color8(0x77, 0x9e, 0x8f), "A": Color8(0x53, 0x78, 0x77),
+	"r": Color8(0xbf, 0x43, 0x43), "R": Color8(0x8f, 0x38, 0x42), "b": Color8(0x3d, 0x22, 0x1d),
+	"t": Color8(0x87, 0x59, 0x37),
 }
 
+## Keşiş: kel, ak sakal, kahverengi cüppe, altın kemer
 const KESIS := [
-	"....ssss....",
-	"...ssssss...",
-	"...ssssss...",
-	"...sesses...",
-	"...ssssss...",
-	"...wwwwww...",
-	"....wwww....",
-	"..rrrwwrrr..",
-	".rrrrwwrrrr.",
-	".rrrrrrrrrr.",
-	".ssrrrrrrss.",
-	"..rrraarrr..",
-	"..rrrrrrrr..",
-	"..rrrrrrrr..",
-	"..rrrrrrrr..",
-	"..rrrrrrrr..",
-	"...bb..bb...",
+	"....ssss.....",
+	"...ssssSS....",
+	"...sssssS....",
+	"...sesesS....",
+	"...ssssSS....",
+	"...wwwwww....",
+	"....wwwW.....",
+	"..rrrwwRRR...",
+	".rrrrwwRRRR..",
+	".rrrrrrRRRR..",
+	".ssrrrrRRSS..",
+	"..aaaaaaaA...",
+	"..rrrrrRRR...",
+	"..rrrrrRRR...",
+	"..rrrrRRRR...",
+	"..rrrrRRRR...",
+	"...bb..bb....",
 ]
 const KESIS_PAL := {
-	"s": Color(0.85, 0.66, 0.5), "e": Color(0.15, 0.1, 0.1), "w": Color(0.95, 0.95, 0.95),
-	"r": Color(0.55, 0.33, 0.18), "a": Color(0.95, 0.75, 0.3), "b": Color(0.25, 0.18, 0.12),
+	"s": Color8(0xcc, 0xaf, 0xa5), "S": Color8(0xbf, 0x8e, 0x43), "e": Color8(0x2d, 0x1f, 0x36),
+	"w": Color8(0xee, 0xea, 0xf8), "W": Color8(0xc3, 0xbb, 0xe0),
+	"r": Color8(0x87, 0x59, 0x37), "R": Color8(0x5c, 0x36, 0x22), "a": Color8(0xe6, 0xc0, 0x68),
+	"A": Color8(0xb0, 0x7c, 0x35), "b": Color8(0x3d, 0x22, 0x1d),
 }
 
+## Mavi kuş (iki kare: kanat aşağı / yukarı)
 const KUS := [
 	"...kkk...",
-	"..kkkkk..",
-	"..kekkko.",
-	".kkkkkk..",
-	"kwwkkkk..",
-	".wwwkkk..",
-	"..wwkk...",
-	"...o.o...",
+	"..kkkkK..",
+	"..kekkKoo",
+	".lkkkkK..",
+	"wwlkkKK..",
+	".wwlKKK..",
+	"..wwKK...",
+	"...oo....",
+]
+const KUS_2 := [
+	"...kkk...",
+	"l.kkkkK..",
+	"ll.ekkKoo",
+	".llkkkK..",
+	".wwlkKK..",
+	".wwwKKK..",
+	"..wwKK...",
+	"...oo....",
 ]
 const KUS_PAL := {
-	"k": Color(0.4, 0.65, 0.95), "e": Color(0.1, 0.1, 0.15), "o": Color(1.0, 0.6, 0.2),
-	"w": Color(0.95, 0.95, 1.0),
+	"k": Color8(0x7f, 0x95, 0xdb), "K": Color8(0x57, 0x67, 0x97), "l": Color8(0xa9, 0xb2, 0xea),
+	"e": Color8(0x18, 0x14, 0x25), "o": Color8(0xbf, 0x8e, 0x43), "w": Color8(0xee, 0xea, 0xf8),
 }
 
-## Melek: altın hale, sarı saç, beyaz cüppe; kanatları yolunmuş (seyrek, boşluklu)
-const MELEK := [
-	"...hhhhhh...",
-	"..h......h..",
-	"...hhhhhh...",
-	"....yyyy....",
-	"...yyyyyy...",
-	"...yssssy...",
-	"...sesses...",
-	"...ysssssy..",
-	"f...ssss...f",
-	"ff.wwwwww.ff",
-	"f.fwwwwwwf.f",
-	".ffwwwwwwff.",
-	".f.wwwwww.f.",
-	"...wwwwww...",
-	"...wwwwww...",
-	"..wwwwwwww..",
-	"..ww.ww.ww..",
-]
-const MELEK_PAL := {
-	"h": Color(1.0, 0.85, 0.4), "y": Color(1.0, 0.9, 0.55), "s": Color(0.98, 0.88, 0.8),
-	"e": Color(0.25, 0.4, 0.7), "w": Color(0.93, 0.93, 1.0), "f": Color(0.78, 0.8, 0.9),
-}
-
-
+## Kuyudaki çocuk: kahverengi saç, kırmızı tişört, mavi pantolon
 const COCUK := [
 	"...hhhh...",
-	"..hhhhhh..",
-	"..hssssh..",
-	"..sesses..",
-	"..ssssss..",
-	"...ssss...",
-	"..tttttt..",
-	".tttttttt.",
-	".stttttts.",
-	"..tttttt..",
-	"..jj..jj..",
+	"..hhhhhH..",
+	"..hssssH..",
+	"..sesesS..",
+	"..ssssSS..",
+	"...SSSS...",
+	"..ttttTT..",
+	".tttttTTT.",
+	".sttttTTS.",
+	"..ttttTT..",
+	"..jj..JJ..",
 	"..bb..bb..",
 ]
 const COCUK_PAL := {
-	"h": Color(0.45, 0.28, 0.15), "s": Color(0.97, 0.8, 0.66), "e": Color(0.15, 0.1, 0.1),
-	"t": Color(0.85, 0.3, 0.3), "j": Color(0.3, 0.4, 0.7), "b": Color(0.25, 0.18, 0.12),
+	"h": Color8(0x5c, 0x36, 0x22), "H": Color8(0x3d, 0x22, 0x1d), "j": Color8(0x57, 0x67, 0x97),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x2d, 0x1f, 0x36),
+	"t": Color8(0xbf, 0x43, 0x43), "T": Color8(0x8f, 0x38, 0x42), "J": Color8(0x33, 0x3d, 0x58),
+	"b": Color8(0x3d, 0x22, 0x1d),
 }
 
+## Dağcı: kırmızı bere, turuncu mont, lacivert pantolon
 const DAGCI := [
-	"...rrrrrr...",
-	"..rrrrrrrr..",
-	"..wwwwwwww..",
-	"...ssssss...",
-	"...sesses...",
-	"...ssssss...",
-	"....yyyy....",
-	"..cccyyccc..",
-	".cccccccccc.",
-	".cccccccccc.",
-	".ssccccccss.",
-	"..cccccccc..",
-	"..pppppppp..",
-	"..pp....pp..",
+	"...rrrrrR...",
+	"..rrrrrrRR..",
+	"..wwwwwwWW..",
+	"...ssssSS...",
+	"...sesesS...",
+	"...ssssSS...",
+	"....yyYY....",
+	"..cccyyCCC..",
+	".ccccccCCCC.",
+	".ccocccCCCC.",
+	".sscccccCSS.",
+	"..ccccCCCC..",
+	"..ppppPPPP..",
+	"..pp....PP..",
 	"..kk....kk..",
 ]
 const DAGCI_PAL := {
-	"r": Color(0.8, 0.2, 0.2), "w": Color(0.95, 0.95, 0.95), "s": Color(0.9, 0.75, 0.7),
-	"e": Color(0.15, 0.1, 0.1), "y": Color(0.95, 0.8, 0.3), "c": Color(0.95, 0.55, 0.2),
-	"p": Color(0.25, 0.28, 0.35), "k": Color(0.2, 0.15, 0.1),
+	"r": Color8(0xbf, 0x43, 0x43), "R": Color8(0x8f, 0x38, 0x42), "w": Color8(0xee, 0xea, 0xf8),
+	"W": Color8(0xc3, 0xbb, 0xe0), "s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5),
+	"e": Color8(0x2d, 0x1f, 0x36), "y": Color8(0xe6, 0xc0, 0x68), "Y": Color8(0xb0, 0x7c, 0x35),
+	"c": Color8(0xbf, 0x8e, 0x43), "C": Color8(0x87, 0x59, 0x37), "o": Color8(0xe6, 0xc0, 0x68),
+	"p": Color8(0x57, 0x67, 0x97), "P": Color8(0x33, 0x3d, 0x58), "k": Color8(0x3d, 0x22, 0x1d),
 }
 
-## Oyuncu: sıradan bir yolcu (kimliği sonra belirlenecek). Green Valley paletinden renkler:
-## kahverengi saç, kırmızı atkı, yeşil pelerin. Kareler: duruş, iki yürüme, zıplama, kayma.
-const PLAYER_PAL := {
-	"h": Color8(0x5c, 0x36, 0x22), "s": Color8(0xf5, 0xde, 0xce), "e": Color8(0x18, 0x14, 0x25),
-	"r": Color8(0xbf, 0x43, 0x43), "c": Color8(0x55, 0x7d, 0x42), "d": Color8(0x2b, 0x47, 0x2b),
-	"p": Color8(0x3d, 0x30, 0x28), "b": Color8(0x2d, 0x1f, 0x36),
-}
-const PLAYER_IDLE := [
-	"....hhhh....",
-	"...hhhhhh...",
-	"...hsssshh..",
-	"...sesses...",
-	"...ssssss...",
-	"....ssss....",
-	"..rrrrrrr...",
-	"..cccccccc..",
-	".cccccccccc.",
-	".sccccccccs.",
-	"..cdccccdc..",
-	"..cccccccc..",
-	"...pppppp...",
-	"...pp..pp...",
-	"...pp..pp...",
-	"...bb..bb...",
-]
-const PLAYER_WALK_1 := [
-	"....hhhh....",
-	"...hhhhhh...",
-	"...hsssshh..",
-	"...sesses...",
-	"...ssssss...",
-	"....ssss....",
-	"..rrrrrrr...",
-	"..cccccccc..",
-	".cccccccccc.",
-	".sccccccccs.",
-	"..cdccccdc..",
-	"..cccccccc..",
-	"...pppppp...",
-	"..pp....pp..",
-	".pp......pp.",
-	".bb......bb.",
-]
-const PLAYER_WALK_2 := [
-	"....hhhh....",
-	"...hhhhhh...",
-	"...hsssshh..",
-	"...sesses...",
-	"...ssssss...",
-	"....ssss....",
-	"..rrrrrrr...",
-	"..cccccccc..",
-	".cccccccccc.",
-	".sccccccccs.",
-	"..cdccccdc..",
-	"..cccccccc..",
-	"...pppppp...",
-	"....pppp....",
-	"....pp.p....",
-	"....bb.b....",
-]
-const PLAYER_JUMP := [
-	"....hhhh....",
-	"...hhhhhh...",
-	"s..hsssshh.s",
-	"s..sesses..s",
-	"c..ssssss..c",
-	"c...ssss...c",
-	"ccrrrrrrr.cc",
-	".cccccccccc.",
-	"..cccccccc..",
-	"..cccccccc..",
-	"..cdccccdc..",
-	"..cccccccc..",
-	"...pppppp...",
-	"..pp....pp..",
-	"..bb....bb..",
-	"............",
-]
-const PLAYER_SLIDE := [
-	"............",
-	"............",
-	"............",
-	"............",
-	"............",
-	"............",
-	"............",
-	"............",
-	"......hhhh..",
-	"....rrhhhhh.",
-	"..cccrsssseh",
-	".ccccccssss.",
-	"cccccccccs..",
-	"ccdccccdc...",
-	".pppppppp...",
-	"bb....bbbb..",
-]
-
-## Kayıp ruh: soluk, yarı saydam, alt kısmı dalgalı
+## Kayıp ruh: soluk lavanta, yarı saydam, alt kısmı dalgalı
 const RUH := [
 	"...wwww...",
-	"..wwwwww..",
-	".wwwwwwww.",
-	".wwewwewww",
-	".wwwwwwww.",
-	"wwwwwwwwww",
-	"wwwwwwwwww",
-	"w.wwwwww.w",
-	"..ww..ww..",
-	"...w..w...",
+	"..wwwwwv..",
+	".wwwwwwvv.",
+	".wweswesv.",
+	".wwwwwwvv.",
+	"wwwwwwvvvV",
+	"wwwwwvvvVV",
+	"w.wwwvvV.V",
+	"..ww..vV..",
+	"...w..V...",
 ]
-const RUH_PAL := {"w": Color(0.8, 0.9, 1.0, 0.8), "e": Color(0.2, 0.3, 0.5)}
+const RUH_PAL := {
+	"w": Color(0.93, 0.92, 0.97, 0.85), "v": Color(0.84, 0.81, 0.92, 0.8),
+	"V": Color(0.66, 0.62, 0.81, 0.75), "e": Color8(0x33, 0x3d, 0x58), "s": Color8(0xa9, 0xb2, 0xea),
+}
+
+## Çoban: hasır şapka, yeşil yelek, kahverengi pantolon, değnek
+const SHEPHERD := [
+	"...yyyyyY....",
+	"..yyyyyyYY...",
+	".uyyyyyyyYY..",
+	"...ssssSS....",
+	"...sesesS....",
+	"...ssssSS....",
+	"....bbBB...t.",
+	"..ggggggGG.t.",
+	".gggggggGGGt.",
+	".sgggggggGSt.",
+	"..gggggGGG.t.",
+	"..ggggGGGG.t.",
+	"..ppppPPPP.t.",
+	"..pp....PP.t.",
+	"..kk....kk.t.",
+]
+const SHEPHERD_PAL := {
+	"u": Color8(0xf2, 0xd6, 0x7e), "y": Color8(0xe6, 0xc0, 0x68), "Y": Color8(0xb0, 0x7c, 0x35),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x2d, 0x1f, 0x36),
+	"b": Color8(0x87, 0x59, 0x37), "B": Color8(0x5c, 0x36, 0x22),
+	"g": Color8(0x55, 0x7d, 0x42), "G": Color8(0x2b, 0x47, 0x2b),
+	"p": Color8(0x7a, 0x6a, 0x52), "P": Color8(0x5c, 0x4c, 0x37), "k": Color8(0x3d, 0x30, 0x28),
+	"t": Color8(0x87, 0x59, 0x37),
+}
+
+## Değirmenci: un bezi başlık, bordo gömlek, unlu beyaz önlük, bıyık
+const MILLER := [
+	"...wwwwvV...",
+	"..wwwwwwvV..",
+	"...ssssSS...",
+	"...sesesS...",
+	"...ssssSS...",
+	"...smmmmS...",
+	"..rrrrrRRR..",
+	".rrwwwwvvRR.",
+	".srwwwwvvRS.",
+	"..rwwwwvvR..",
+	"..rwwwvvVR..",
+	"..ppppPPPP..",
+	"..pp....PP..",
+	"..kk....kk..",
+]
+const MILLER_PAL := {
+	"w": Color8(0xee, 0xea, 0xf8), "v": Color8(0xd6, 0xcf, 0xeb), "V": Color8(0xa9, 0x9f, 0xcf),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x2d, 0x1f, 0x36),
+	"m": Color8(0x5c, 0x36, 0x22), "r": Color8(0xbf, 0x43, 0x43), "R": Color8(0x8f, 0x38, 0x42),
+	"p": Color8(0x5c, 0x4c, 0x37), "P": Color8(0x3d, 0x30, 0x28), "k": Color8(0x2d, 0x1f, 0x36),
+}
+
+## Çiftçi: kırmızı yazma, hardal elbise, önlük
+const FARMER := [
+	"...ffffFF...",
+	"..ffffffFF..",
+	"..fssssSSF..",
+	"...sesesS...",
+	"...ssssSS...",
+	"....SSSS....",
+	"..ooooooOO..",
+	".oooooooOOO.",
+	".soaaaaaAOS.",
+	"..oaaaaaAO..",
+	"..ooaaaAOO..",
+	"..ooooOOOO..",
+	"...kk..kk...",
+]
+const FARMER_PAL := {
+	"f": Color8(0xbf, 0x43, 0x43), "F": Color8(0x8f, 0x38, 0x42),
+	"s": Color8(0xf5, 0xde, 0xce), "S": Color8(0xcc, 0xaf, 0xa5), "e": Color8(0x2d, 0x1f, 0x36),
+	"o": Color8(0xbf, 0x8e, 0x43), "O": Color8(0x87, 0x59, 0x37),
+	"a": Color8(0xcc, 0xaf, 0xa5), "A": Color8(0x85, 0x74, 0x71), "k": Color8(0x3d, 0x30, 0x28),
+}
+
+## Madenci: fenerli baret, lacivert tulum
+const MINER := [
+	"...yyyyyY...",
+	"..yyyLyyYY..",
+	"..yyyyyyYY..",
+	"...ssssSS...",
+	"...sesesS...",
+	"...ssssSS...",
+	"...bbbbBB...",
+	"..ccccccCC..",
+	".cccooocCCC.",
+	".sccccccCCS.",
+	"..ccccccCC..",
+	"..ppppPPPP..",
+	"..pp....PP..",
+	"..kk....kk..",
+]
+const MINER_PAL := {
+	"y": Color8(0xe6, 0xc0, 0x68), "Y": Color8(0xb0, 0x7c, 0x35), "L": Color8(0xff, 0xf0, 0xb5),
+	"s": Color8(0xcc, 0xaf, 0xa5), "S": Color8(0xbf, 0x8e, 0x43), "e": Color8(0x2d, 0x1f, 0x36),
+	"b": Color8(0x5c, 0x4c, 0x37), "B": Color8(0x3d, 0x30, 0x28),
+	"c": Color8(0x68, 0x7a, 0xb4), "C": Color8(0x4b, 0x59, 0x82), "o": Color8(0xbf, 0x8e, 0x43),
+	"p": Color8(0x33, 0x3d, 0x58), "P": Color8(0x1e, 0x24, 0x34), "k": Color8(0x3d, 0x30, 0x28),
+}
+
+const LAMB := [
+	"...wwwwvv...",
+	"..wwwwwwvvhh",
+	".wwwwwwwvvhe",
+	".wwwwwwvvVhh",
+	"..wwwvvvVV..",
+	"..kk...kk...",
+]
+const LAMB_PAL := {
+	"w": Color8(0xee, 0xea, 0xf8), "v": Color8(0xd6, 0xcf, 0xeb), "V": Color8(0xa9, 0x9f, 0xcf),
+	"h": Color8(0x3d, 0x30, 0x28), "e": Color8(0xf5, 0xde, 0xce), "k": Color8(0x3d, 0x30, 0x28),
+}
+
+const CHICK := [
+	"...yy...",
+	"..yyyY..",
+	".yyeyYoo",
+	".yyyYY..",
+	"..yYY...",
+	"..oo....",
+]
+const CHICK_PAL := {
+	"y": Color8(0xf2, 0xd6, 0x7e), "Y": Color8(0xdd, 0xb0, 0x55), "e": Color8(0x18, 0x14, 0x25),
+	"o": Color8(0xc9, 0x92, 0x45),
+}
+
 
 ## Kuyu: çatı, iki direk, taş bilezik
 const KUYU := [
@@ -332,115 +569,6 @@ const FENER_PAL := {"k": Color(0.3, 0.25, 0.2), "y": Color(1.0, 0.85, 0.4)}
 
 # --- Level NPC'leri ve etkileşimli nesneler ---
 
-const SHEPHERD := [
-	"...yyyyyy...",
-	"..yyyyyyyy..",
-	".yyyyyyyyyy.",
-	"...ssssss...",
-	"...sesses...",
-	"...ssssss...",
-	"....bbbb....",
-	"..gggggggg..",
-	".gggggggggg.",
-	".sggggggggs.",
-	"..gggggggg..",
-	"..gggggggg..",
-	"..pppppppp..",
-	"..pp....pp..",
-	"..kk....kk..",
-]
-const SHEPHERD_PAL := {
-	"y": Color8(0xe6, 0xc0, 0x68), "s": Color8(0xf5, 0xde, 0xce), "e": Color8(0x18, 0x14, 0x25),
-	"b": Color8(0x87, 0x59, 0x37), "g": Color8(0x55, 0x7d, 0x42), "p": Color8(0x5c, 0x4c, 0x37),
-	"k": Color8(0x3d, 0x30, 0x28),
-}
-
-const MILLER := [
-	"...wwwwww...",
-	"..wwwwwwww..",
-	"...ssssss...",
-	"...sesses...",
-	"...ssssss...",
-	"...smmmms...",
-	"..rrrrrrrr..",
-	".rrwwwwwwrr.",
-	".srwwwwwwrs.",
-	"..rwwwwwwr..",
-	"..rwwwwwwr..",
-	"..pppppppp..",
-	"..pp....pp..",
-	"..kk....kk..",
-]
-const MILLER_PAL := {
-	"w": Color8(0xf2, 0xee, 0xe6), "s": Color8(0xf0, 0xcf, 0xb5), "e": Color8(0x18, 0x14, 0x25),
-	"m": Color8(0x5c, 0x36, 0x22), "r": Color8(0x8f, 0x38, 0x42), "p": Color8(0x3d, 0x30, 0x28),
-	"k": Color8(0x2d, 0x1f, 0x36),
-}
-
-const FARMER := [
-	"...ffffff...",
-	"..ffffffff..",
-	"..fssssssf..",
-	"...sesses...",
-	"...ssssss...",
-	"....ssss....",
-	"..oooooooo..",
-	".oooooooooo.",
-	".soooooooos.",
-	"..oooooooo..",
-	"..oooooooo..",
-	"..oooooooo..",
-	"...kk..kk...",
-]
-const FARMER_PAL := {
-	"f": Color8(0xbf, 0x43, 0x43), "s": Color8(0xe8, 0xc0, 0xa0), "e": Color8(0x18, 0x14, 0x25),
-	"o": Color8(0xbf, 0x8e, 0x43), "k": Color8(0x3d, 0x30, 0x28),
-}
-
-const MINER := [
-	"...yyyyyy...",
-	"..yyyyLyyy..",
-	"..yyyyyyyy..",
-	"...ssssss...",
-	"...sesses...",
-	"...ssssss...",
-	"...bbbbbb...",
-	"..cccccccc..",
-	".cccccccccc.",
-	".sccccccccs.",
-	"..cccccccc..",
-	"..pppppppp..",
-	"..pp....pp..",
-	"..kk....kk..",
-]
-const MINER_PAL := {
-	"y": Color8(0xe6, 0xc0, 0x68), "L": Color8(0xff, 0xff, 0xd0), "s": Color8(0xe0, 0xb8, 0x98),
-	"e": Color8(0x18, 0x14, 0x25), "b": Color8(0x3d, 0x30, 0x28), "c": Color8(0x57, 0x67, 0x97),
-	"p": Color8(0x33, 0x3d, 0x58), "k": Color8(0x23, 0x2a, 0x3c),
-}
-
-const LAMB := [
-	"...wwwwww...",
-	"..wwwwwwwwhh",
-	".wwwwwwwwwhe",
-	".wwwwwwwwwhh",
-	"..wwwwwwww..",
-	"..k.k..k.k..",
-]
-const LAMB_PAL := {
-	"w": Color8(0xf5, 0xf0, 0xea), "h": Color8(0x3d, 0x30, 0x28), "e": Color8(0xff, 0xff, 0xff),
-	"k": Color8(0x3d, 0x30, 0x28),
-}
-
-const CHICK := [
-	"...yy...",
-	"..yyyy..",
-	".yyeyyo.",
-	".yyyyy..",
-	"..yyy...",
-	"..o.o...",
-]
-const CHICK_PAL := {"y": Color8(0xff, 0xe0, 0x70), "e": Color8(0x18, 0x14, 0x25), "o": Color8(0xe6, 0x80, 0x30)}
 
 ## Hikâye taşı: üstünde parlayan rün
 const STONE := [
@@ -616,6 +744,27 @@ static func texture(rows: Array, palette: Dictionary, outline := true) -> ImageT
 						img.set_pixel(x, y, OUTLINE)
 						break
 	return ImageTexture.create_from_image(img)
+
+
+## Nefes karesi: ayaklar (son `legs` satır) yerinde kalır, üst gövde 1 piksel çöker.
+## Bacak üstündeki bir satır silinir ve en üste boş satır eklenir; boyut aynı kalır.
+static func breathe(rows: Array, legs := -1) -> Array:
+	if legs < 0:
+		legs = 3 if rows.size() >= 10 else 1
+	var out := rows.duplicate()
+	var cut := clampi(out.size() - legs - 1, 1, out.size() - 1)
+	out.remove_at(cut)
+	out.insert(0, ".".repeat((rows[0] as String).length()))
+	return out
+
+
+## Bekleme animasyonu kareleri: kendi ikinci karesi olanlar (kuş, melek) onu, diğerleri nefes alır
+static func idle_frames(rows: Array) -> Array:
+	if rows == KUS:
+		return [KUS, KUS_2]
+	if rows == MELEK:
+		return [MELEK, MELEK_2]
+	return [rows, breathe(rows)]
 
 
 ## Yakın komşu filtreli, PIXEL katına büyütülmüş, ayakları orijinde duran sprite

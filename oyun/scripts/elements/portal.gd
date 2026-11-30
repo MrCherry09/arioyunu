@@ -53,5 +53,6 @@ func _on_body_entered(body: Node2D) -> void:
 
 
 func _teleport(body: Node2D) -> void:
+	Sfx.play("portal")
 	body.global_position = partner.global_position
 	body.reset_physics_interpolation()
