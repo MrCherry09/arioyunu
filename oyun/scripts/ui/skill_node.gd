@@ -33,31 +33,34 @@ func setup(p_id: String, p_label: String, p_radius: float, p_locked: bool, p_fea
 	return self
 
 
+var _ring: PaintLayer
+
+
 func _ready() -> void:
+	_ring = PaintLayer.new(_draw_ring)   # seçim halkası: her karede ayrı katmanda yenilenir
+	_ring.show_behind_parent = true
+	add_child(_ring)
 	focus_entered.connect(func() -> void:
 		selected.emit(id)
-		queue_redraw())
-	focus_exited.connect(queue_redraw)
+		queue_redraw()
+		_ring.queue_redraw())
+	focus_exited.connect(func() -> void:
+		queue_redraw()
+		_ring.queue_redraw())
 	mouse_entered.connect(grab_focus)
 
 
 func _process(delta: float) -> void:
 	_t += delta
 	if has_focus():
-		queue_redraw()
+		_ring.queue_redraw()
 
 
 func _draw() -> void:
 	var c := Vector2(size.x / 2.0, radius + 14.0)
 	var sd := hash(id)
-	var focused := has_focus()
 	var fill := Doodle.PAPER_DARK if locked else (Doodle.SUN_LIGHT if feather else Doodle.PAPER)
 	var ink := Color(Doodle.INK, 0.55 if locked else 1.0)
-	# Fosforlu seçim halkası
-	if focused:
-		var pulse := 1.0 + 0.04 * sin(_t * 6.0)
-		Doodle.stroke(self, Doodle.circle_points(c, Vector2.ONE * (radius + 9.0) * pulse, 1.4, sd + 5, 34, 1.1), Doodle.CORAL, 4.2)
-		Doodle.stroke(self, Doodle.circle_points(c, Vector2.ONE * (radius + 14.0) * pulse, 1.8, sd + 9, 34, 1.06), Color(Doodle.CORAL, 0.45), 2.4)
 	# Gövde: gölge, dolgu, çizgi (kilitliyse kesikli)
 	var ring := Doodle.circle_points(c, Vector2.ONE * radius, 1.2, sd, 34)
 	var poly := Doodle.circle_poly(c, Vector2.ONE * radius, 1.2, sd, 34)
@@ -101,6 +104,17 @@ func _draw() -> void:
 		var t2 := "Part %d" % part
 		var s2 := f.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
 		draw_string(f, Vector2((size.x - s2.x) / 2.0, c.y - radius - 6.0), t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Doodle.MUTED)
+
+
+## Fosforlu seçim halkası (gövdenin arkasında, odaktayken nefes alır)
+func _draw_ring(ci: CanvasItem, _s: Vector2) -> void:
+	if not has_focus():
+		return
+	var c := Vector2(size.x / 2.0, radius + 14.0)
+	var sd := hash(id)
+	var pulse := 1.0 + 0.04 * sin(_t * 6.0)
+	Doodle.stroke(ci, Doodle.circle_points(c, Vector2.ONE * (radius + 9.0) * pulse, 1.4, sd + 5, 34, 1.1), Doodle.CORAL, 4.2)
+	Doodle.stroke(ci, Doodle.circle_points(c, Vector2.ONE * (radius + 14.0) * pulse, 1.8, sd + 9, 34, 1.06), Color(Doodle.CORAL, 0.45), 2.4)
 
 
 func _arrow_head(path: PackedVector2Array) -> void:

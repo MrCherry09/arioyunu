@@ -1,5 +1,5 @@
 extends Control
-## MainMenu — Oyunun açılış ekranı: gece göğü, elle çizilmiş yıldızlar, başlık ve düğmeler.
+## MainMenu — Oyunun açılış ekranı: düşen meleğin resmi, solda başlık ve düğmeler (melek ortada, boş kalır).
 ##   • Continue   → (kayıt varsa) son kontrol noktasından devam eder
 ##   • Play       → yeni oyun (kayıt varsa "New Game"; eski kayıt ilk kontrol noktasında üstüne yazılır)
 ##   • Settings   → OptionsMenu
@@ -9,12 +9,18 @@ extends Control
 
 const OptionsMenu := preload("res://scripts/ui/options_menu.gd")
 
+const ART := preload("res://assets/ui/art/menu_fall.jpg")
+const MARGIN_LEFT := 56.0        ## Sol sütunun kenar boşluğu (melek resmin ortasında, solda yer var)
+const BUTTON_W := 284.0
+
 var _host: Control
 var _front: Control
 var _btn_container: VBoxContainer
 var _sub: Control = null
 var _sub_button: Button = null
 var _feather: DoodleIcon
+var _feather_y := 0.0
+var _art: TextureRect
 var _hint: HBoxContainer
 var _settings_btn: Button
 var _t := 0.0
@@ -32,60 +38,61 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	if _feather:
-		_feather.position.y = sin(_t * 1.8) * 5.0
+		_feather.position.y = _feather_y + sin(_t * 1.8) * 5.0
 		_feather.rotation = sin(_t * 1.1) * 0.08
+	if _art:  # resim çok yavaş süzülür (kenarlar taşsın diye hafif büyütülü)
+		_art.pivot_offset = _art.size / 2.0
+		_art.scale = Vector2.ONE * (1.045 + 0.008 * sin(_t * 0.23))
+		_art.position = Vector2(sin(_t * 0.17) * 9.0, cos(_t * 0.13) * 6.0)
 
 
 # ── UI Oluşturucu ────────────────────────────────────────────────────
 
 func _build_ui() -> void:
-	add_child(SkyBackdrop.new())   # arka plan titremez: Squiggle grubunun dışında
+	# Arka plan: resim + sol kenarda okunurluk için sıcak koyu gölge. Squiggle grubunun dışında: titremez.
+	_art = TextureRect.new()
+	_art.texture = ART
+	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(UiKit.fill(_art))
+	add_child(PaintLayer.new(_draw_shade))
 	_host = Squiggle.mount(self, 2.0)
 
 	_front = UiKit.fill(Control.new())
 	_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_host.add_child(_front)
 
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_front.add_child(UiKit.fill(center))
-	center.offset_bottom = -34  # biraz yukarıda dursun (altta çizimler var)
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", int(MARGIN_LEFT))
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 44)
+	_front.add_child(UiKit.fill(margin))
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
+	vbox.add_theme_constant_override("separation", 2)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(vbox)
+	vbox.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	margin.add_child(vbox)
 
-	# Başlığın üstünde süzülen tüy
-	var feather_box := Control.new()
-	feather_box.custom_minimum_size = Vector2(0, 92)
-	feather_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(feather_box)
-	_feather = UiKit.icon("feather", 84.0, Doodle.SUN_LIGHT)
-	_feather.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_feather.offset_left = -42
-	_feather.offset_right = 42
-	_feather.pivot_offset = Vector2(42, 42)
-	feather_box.add_child(_feather)
-
-	var title := UiKit.chalk("From the Heavens", 84, Doodle.PAPER, 14)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := UiKit.chalk("From the
+Heavens", 92, Doodle.PAPER, 15)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.add_theme_constant_override("line_spacing", -22)
 	vbox.add_child(title)
 	var underline := Control.new()
 	underline.custom_minimum_size = Vector2(0, 26)
 	underline.draw.connect(func() -> void:
-		var w := underline.size.x
-		Doodle.stroke(underline, Doodle.squiggle(Vector2(w * 0.2, 12), Vector2(w * 0.8, 12), 4.0, 26.0), Doodle.SUN, 5.0))
+		Doodle.stroke(underline, Doodle.squiggle(Vector2(6, 12), Vector2(BUTTON_W - 20, 12), 4.0, 26.0), Doodle.SUN, 5.0))
 	vbox.add_child(underline)
-	var tagline := UiKit.chalk("a fairy tale about a fallen light", 26, UiKit.CHALK, 8)
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var tagline := UiKit.chalk("a fairy tale about a fallen light", 22, UiKit.CHALK, 7)
 	vbox.add_child(tagline)
-	vbox.add_child(UiKit.spacer(26))
+	vbox.add_child(UiKit.spacer(22))
 
 	_btn_container = VBoxContainer.new()
-	_btn_container.add_theme_constant_override("separation", 14)
-	_btn_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	_btn_container.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn_container.add_theme_constant_override("separation", 12)
+	_btn_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	vbox.add_child(_btn_container)
 
 	var info := _save_info()
@@ -96,16 +103,24 @@ func _build_ui() -> void:
 	_add_button("Quit", _on_quit)
 
 	if not info.is_empty():
-		var s := UiKit.chalk("Saved: %s" % info.get("summary", ""), 20, UiKit.CHALK_DIM, 6)
-		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var s := UiKit.chalk("Saved: %s" % info.get("summary", ""), 19, UiKit.CHALK, 6)
 		vbox.add_child(UiKit.spacer(10))
 		vbox.add_child(s)
 
-	# ── Alt bilgi: sürüm (sol) ve gezinme ipucu (sağ) ──
-	var version_label := UiKit.chalk("v0.1  ·  Godot 4.7", 17, UiKit.CHALK_DIM, 5)
-	version_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	version_label.offset_left = 18
-	version_label.offset_top = -36
+	# Başlığın yanında süzülen tüy (düşen meleğin tüyü gibi)
+	_feather = UiKit.icon("feather", 78.0, Doodle.SUN_LIGHT)
+	_feather_y = 24.0
+	_feather.position = Vector2(MARGIN_LEFT + 318.0, _feather_y)
+	_feather.size = Vector2(78, 78)
+	_feather.pivot_offset = Vector2(39, 39)
+	_front.add_child(_feather)
+
+	# ── Sürüm (sağ üst) ve gezinme ipucu (sağ alt) ──
+	var version_label := UiKit.chalk("v0.1  ·  Godot 4.7", 17, UiKit.CHALK, 5)
+	version_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	version_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	version_label.offset_right = -16
+	version_label.offset_top = 10
 	_front.add_child(version_label)
 
 	_hint = HBoxContainer.new()
@@ -117,6 +132,17 @@ func _build_ui() -> void:
 	_hint.offset_bottom = -14
 	_front.add_child(_hint)
 	_fill_hint()
+
+
+## Sol kenarda koyu kızıl bir gölge (başlık ve düğmeler resmin üstünde okunsun), altta ince bir şerit
+func _draw_shade(ci: CanvasItem, s: Vector2) -> void:
+	var dark := Color(0.13, 0.03, 0.05, 0.62)
+	var clear := Color(dark, 0.0)
+	ci.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x * 0.5, 0), Vector2(s.x * 0.5, s.y), Vector2(0, s.y)]),
+			PackedColorArray([dark, clear, clear, dark]))
+	var low := Color(0.13, 0.03, 0.05, 0.5)
+	ci.draw_polygon(PackedVector2Array([Vector2(0, s.y * 0.9), Vector2(s.x, s.y * 0.9), Vector2(s.x, s.y), Vector2(0, s.y)]),
+			PackedColorArray([Color(low, 0.0), Color(low, 0.0), low, low]))
 
 
 func _save_info() -> Dictionary:
@@ -144,8 +170,8 @@ func _on_device_changed(_pad: bool) -> void:
 func _add_button(text: String, callback: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.custom_minimum_size = Vector2(340, 58)
-	btn.add_theme_font_size_override("font_size", 28)
+	btn.custom_minimum_size = Vector2(BUTTON_W, 54)
+	btn.add_theme_font_size_override("font_size", 27)
 	btn.pressed.connect(callback)
 	_btn_container.add_child(btn)
 	return btn
