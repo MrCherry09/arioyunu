@@ -106,7 +106,7 @@ func _run() -> void:
 	change_scene_to_file("res://scenes/ui/main_menu.tscn")
 	await frames(10)
 	var title_ok := current_scene.find_children("*", "Label", true, false) \
-			.any(func(l: Label) -> bool: return l.text == "From the Heavens")
+			.any(func(l: Label) -> bool: return l.text.replace(char(10), " ") == "From the Heavens")
 	check("başlık 'From the Heavens'", title_ok)
 	var f := focused()
 	check("açılışta ilk düğme (Play) seçili", f is Button and f.text == "Play", f)

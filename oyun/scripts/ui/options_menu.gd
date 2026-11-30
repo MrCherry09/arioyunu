@@ -106,7 +106,6 @@ func _build_ui() -> void:
 
 	# Ana panel kutusu
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(600, 0)
 	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.PAPER, 30.0, Vector2(7, 8)))
 	center.add_child(panel)
 
@@ -117,28 +116,39 @@ func _build_ui() -> void:
 	# ── Başlık ──
 	_section_title(vbox, "Settings")
 
+	# İki sütun: solda ses + oynanış, sağda görüntü (ekran 16:9 sabit, tek sütun sığmıyordu)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 64)
+	vbox.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 8)
+	cols.add_child(right)
+
 	# ── Ses ──
-	_section_header(vbox, "Audio")
-	_master_slider = _add_slider(vbox, "Master Volume", 0, 100)
+	_section_header(left, "Audio")
+	_master_slider = _add_slider(left, "Master Volume", 0, 100)
 	_master_slider.value_changed.connect(func(v: float) -> void:
 		_get_settings().set_setting("audio_master", v))
-	_music_slider = _add_slider(vbox, "Music", 0, 100)
+	_music_slider = _add_slider(left, "Music", 0, 100)
 	_music_slider.value_changed.connect(func(v: float) -> void:
 		_get_settings().set_setting("audio_music", v))
-	_sfx_slider = _add_slider(vbox, "Sound Effects", 0, 100)
+	_sfx_slider = _add_slider(left, "Sound Effects", 0, 100)
 	_sfx_slider.value_changed.connect(func(v: float) -> void:
 		_get_settings().set_setting("audio_sfx", v))
 
 	# ── Görüntü ──
-	_section_header(vbox, "Display")
-	_fullscreen_check = _add_check(vbox, "Fullscreen")
+	_section_header(right, "Display")
+	_fullscreen_check = _add_check(right, "Fullscreen")
 	_fullscreen_check.toggled.connect(func(on: bool) -> void:
 		_get_settings().set_setting("fullscreen", on))
-	_vsync_check = _add_check(vbox, "V-Sync")
+	_vsync_check = _add_check(right, "V-Sync")
 	_vsync_check.toggled.connect(func(on: bool) -> void:
 		_get_settings().set_setting("vsync", on))
 
-	var res_row := _make_row(vbox, "Resolution Scale")
+	var res_row := _make_row(right, "Resolution Scale")
 	_res_scale_slider = HSlider.new()
 	_res_scale_slider.min_value = 0.5
 	_res_scale_slider.max_value = 2.0
@@ -154,11 +164,11 @@ func _build_ui() -> void:
 		_get_settings().set_setting("resolution_scale", v))
 
 	# ── Oynanış ──
-	_section_header(vbox, "Gameplay")
-	_screenshake_check = _add_check(vbox, "Screen Shake")
+	_section_header(left, "Gameplay")
+	_screenshake_check = _add_check(left, "Screen Shake")
 	_screenshake_check.toggled.connect(func(on: bool) -> void:
 		_get_settings().set_setting("screenshake", on))
-	_wobble_check = _add_check(vbox, "Squiggly UI")
+	_wobble_check = _add_check(left, "Squiggly UI")
 	_wobble_check.toggled.connect(func(on: bool) -> void:
 		_get_settings().set_setting("ui_wobble", on))
 
